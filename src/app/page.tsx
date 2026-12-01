@@ -546,7 +546,7 @@ const selectedWork = [
     kicker: "Open Play OS",
     title: "A fair queue, on the TV",
     body: "Courts in use, who is on them, and the queue, with players waiting on the sideline.",
-    src: "/assets/open-play-wallboard.jpeg",
+    src: "/assets/open-play-wallboard.jpg",
     alt: "Players on the sideline watching the open play board on a gym TV, with courts and the queue behind them.",
   },
   {
@@ -615,10 +615,10 @@ function HeroCollage() {
       />
       <div className="relative">
         <Image
-          src="/assets/open-play-wallboard.jpeg"
+          src="/assets/open-play-wallboard.jpg"
           alt="Players on the sideline watching the open play board on a gym TV, with courts and the queue behind them."
-          width={2528}
-          height={1684}
+          width={2400}
+          height={1792}
           priority
           className="h-auto w-full rounded-[1.75rem] object-cover shadow-[0_40px_80px_-40px_rgba(0,0,0,0.85)] ring-1 ring-white/10"
         />

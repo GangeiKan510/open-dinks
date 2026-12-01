@@ -903,8 +903,8 @@ function ClubPayForm({
 
 const GCASH_QR = {
   src: "/assets/personal-gcash-qr-code.jpeg",
-  width: 860,
-  height: 1014,
+  width: 913,
+  height: 1072,
 } as const;
 
 function GcashReceipt({ kind }: { kind: "club" | "day" }) {
