@@ -9,6 +9,7 @@ import {
   isLiveScoreOnlyPatches,
   isNewerTimestamp,
   matchFieldPatches,
+  reconcileUmpireSave,
 } from "./umpire-patches";
 
 function match(
@@ -115,6 +116,41 @@ describe("umpire match patches", () => {
     expect(
       isNewerTimestamp("2026-10-21T02:00:01.000Z", "2026-10-21T02:00:02.000Z"),
     ).toBe(false);
+  });
+
+  it("keeps a point tapped during a save and leaves the other court alone", () => {
+    const sent = event([match("court-1", 5, 1), match("court-2", 3, 2)]);
+    const local = event([match("court-1", 6, 1), match("court-2", 3, 2)]);
+    const server = event([match("court-1", 5, 1), match("court-2", 4, 2)]);
+
+    const reconciled = reconcileUmpireSave({ server, sent, local });
+
+    expect(reconciled.saved).toBe(server);
+    expect(reconciled.showing.categories[0]?.matches[0]?.live?.scoreA).toBe(6);
+    expect(reconciled.showing.categories[0]?.matches[1]?.live?.scoreA).toBe(4);
+    expect(matchFieldPatches(reconciled.saved, reconciled.showing)).toEqual([
+      {
+        categoryId: "category-1",
+        matchId: "court-1",
+        set: {
+          live: expect.objectContaining({ scoreA: 6 }),
+        },
+      },
+    ]);
+  });
+
+  it("shows the server document when nothing was tapped during the save", () => {
+    const sent = event([match("court-1", 5, 1), match("court-2", 3, 2)]);
+    const server = event([match("court-1", 5, 1), match("court-2", 4, 2)]);
+
+    const reconciled = reconcileUmpireSave({
+      server,
+      sent,
+      local: sent,
+    });
+
+    expect(reconciled.showing).toBe(server);
+    expect(reconciled.saved).toBe(server);
   });
 
   it("marks rally ticks as live-only and finished games as not", () => {

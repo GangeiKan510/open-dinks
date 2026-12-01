@@ -37,6 +37,7 @@ import {
   isLiveScoreOnlyPatches,
   isNewerTimestamp,
   matchFieldPatches,
+  reconcileUmpireSave,
   type MatchFieldPatch,
 } from "@/lib/umpire-patches";
 import { createClient } from "@/lib/supabase/client";
@@ -88,7 +89,9 @@ export function TournamentUmpire({
   const savedRef = useRef(initialEvent);
   const pendingRef = useRef(0);
   const appliedAtRef = useRef("");
-  const queueRef = useRef<MatchFieldPatch[][]>([]);
+  const queueRef = useRef<
+    Array<{ patches: MatchFieldPatch[]; sent: TournamentEvent }>
+  >([]);
   const savingRef = useRef(false);
   const drainRef = useRef<() => Promise<void>>(async () => {});
   const liveSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -124,9 +127,9 @@ export function TournamentUmpire({
     savingRef.current = true;
     try {
       while (queueRef.current.length > 0) {
-        const patches = queueRef.current.shift();
-        if (!patches) break;
-        const result = await saveUmpirePatches(umpireToken, patches);
+        const pending = queueRef.current.shift();
+        if (!pending) break;
+        const result = await saveUmpirePatches(umpireToken, pending.patches);
         pendingRef.current = Math.max(0, pendingRef.current - 1);
         if (!result.ok) {
           queueRef.current = [];
@@ -140,15 +143,31 @@ export function TournamentUmpire({
           setEvent(savedRef.current);
           return;
         }
-        savedRef.current = result.event;
-        if (queueRef.current.length === 0) {
-          const remote = remoteRef.current;
-          if (remote && isNewerTimestamp(remote.updatedAt, result.updatedAt)) {
-            adopt(remote.event, remote.updatedAt);
-          } else {
-            adopt(result.event, result.updatedAt);
-          }
+        const remote = remoteRef.current;
+        let serverEvent = result.event;
+        let serverAt = result.updatedAt;
+        if (remote && isNewerTimestamp(remote.updatedAt, serverAt)) {
+          serverEvent = remote.event;
+          serverAt = remote.updatedAt;
         }
+        if (
+          appliedAtRef.current &&
+          !isNewerTimestamp(serverAt, appliedAtRef.current)
+        ) {
+          serverEvent = savedRef.current;
+          serverAt = appliedAtRef.current;
+        }
+        // The response is the document from the start of this save. A point
+        // tapped while it was in flight has to stay on the phone.
+        const reconciled = reconcileUmpireSave({
+          server: serverEvent,
+          sent: pending.sent,
+          local: eventRef.current,
+        });
+        savedRef.current = reconciled.saved;
+        appliedAtRef.current = serverAt;
+        eventRef.current = reconciled.showing;
+        setEvent(reconciled.showing);
       }
     } catch {
       queueRef.current = [];
@@ -162,7 +181,7 @@ export function TournamentUmpire({
       savingRef.current = false;
       if (queueRef.current.length > 0) void drainRef.current();
     }
-  }, [adopt, setError, umpireToken]);
+  }, [setError, umpireToken]);
 
   useEffect(() => {
     drainRef.current = drain;
@@ -172,7 +191,7 @@ export function TournamentUmpire({
     (patches: MatchFieldPatch[]) => {
       if (patches.length === 0) return;
       pendingRef.current += 1;
-      queueRef.current.push(patches);
+      queueRef.current.push({ patches, sent: eventRef.current });
       void drain();
     },
     [drain],
@@ -247,7 +266,10 @@ export function TournamentUmpire({
         const coalesced = matchFieldPatches(savedRef.current, eventRef.current);
         if (coalesced.length > 0) {
           pendingRef.current += 1;
-          queueRef.current.push(coalesced);
+          queueRef.current.push({
+            patches: coalesced,
+            sent: eventRef.current,
+          });
           void drainRef.current();
         }
       }

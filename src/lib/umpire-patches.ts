@@ -76,6 +76,65 @@ export function matchFieldPatches(
   return patches;
 }
 
+/**
+ * Puts match patches onto a tournament document. Used to keep taps that
+ * happened during a save when the server document comes back.
+ */
+export function applyMatchFieldPatches(
+  event: TournamentEvent,
+  patches: MatchFieldPatch[],
+): TournamentEvent {
+  if (patches.length === 0) return event;
+  return {
+    ...event,
+    categories: event.categories.map((category) => {
+      const own = patches.filter((patch) => patch.categoryId === category.id);
+      if (own.length === 0) return category;
+      let matches = category.matches;
+      for (const patch of own) {
+        const index = matches.findIndex((match) => match.id === patch.matchId);
+        if (patch.insert && index === -1) {
+          matches = [...matches, patch.insert];
+          continue;
+        }
+        if (index === -1) continue;
+        const set = patch.set;
+        matches = matches.map((match, matchIndex) => {
+          if (matchIndex !== index) return match;
+          const next: TournamentMatch = { ...match };
+          for (const key of MATCH_PATCH_KEYS) {
+            if (!Object.prototype.hasOwnProperty.call(set, key)) continue;
+            const value = set[key] ?? null;
+            (next as unknown as Record<MatchPatchKey, unknown>)[key] = value;
+          }
+          return next;
+        });
+      }
+      return matches === category.matches ? category : { ...category, matches };
+    }),
+  };
+}
+
+/**
+ * A save response is the document from when that save started. Taps made
+ * while it was in flight stay on screen, rebased onto that document so the
+ * next write does not put another court's score back.
+ */
+export function reconcileUmpireSave(input: {
+  server: TournamentEvent;
+  sent: TournamentEvent;
+  local: TournamentEvent;
+}): { saved: TournamentEvent; showing: TournamentEvent } {
+  const unsaved = matchFieldPatches(input.sent, input.local);
+  if (unsaved.length === 0) {
+    return { saved: input.server, showing: input.server };
+  }
+  return {
+    saved: input.server,
+    showing: applyMatchFieldPatches(input.server, unsaved),
+  };
+}
+
 /** True when `candidate` is a later tournament write than `current`. */
 export function isNewerTimestamp(candidate: string, current: string): boolean {
   const next = Date.parse(candidate);
