@@ -3,6 +3,7 @@
 import { QrCode } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SessionQr } from "@/components/session/session-qr";
+import { DrawGuide } from "@/components/tournament/draw-guide";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -125,6 +126,7 @@ export function TournamentBoard({
                 )
                 .join(" · ")}
             </p>
+            <DrawGuide />
           </div>
           <div className="flex flex-col items-end gap-2 text-right text-sm text-white/60">
             <div>
