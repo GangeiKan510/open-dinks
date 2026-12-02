@@ -16,6 +16,8 @@ export const ADMIN_ERROR_MESSAGES = {
   paymentsFailed: "Could not load payment receipts.",
   paymentReviewFailed: "Could not update that receipt. Try again.",
   rosterFailed: "Could not load accounts.",
+  allowlistFailed: "Could not update the allowlist. Try again.",
+  allowlistDuplicate: "That email is already on the list.",
   activityFailed: "Could not load activity.",
   feedbackFailed: "Could not load feedback.",
   featureFailed: "Could not update that review.",

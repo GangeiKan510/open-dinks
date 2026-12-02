@@ -8,6 +8,10 @@ import {
   parsePlanPricePhp,
 } from "@/lib/platform-catalog";
 import { DISCOUNT_ADMIN_MESSAGES, parseDiscountDraft } from "@/lib/discounts";
+import {
+  addBillingAllowlistEmail,
+  removeBillingAllowlistEmail,
+} from "@/lib/billing-allowlist-server";
 import { fulfillPaidCheckout } from "@/lib/billing-fulfill";
 import { countOperators, requireOperator } from "@/lib/admin-server";
 import { mapAuthError } from "@/lib/auth-errors";
@@ -340,6 +344,32 @@ export async function rejectManualPaymentAction(
   revalidatePath("/admin/payments");
   revalidatePath("/dashboard");
   redirect("/admin/payments?review=rejected");
+}
+
+export async function addBillingAllowlistAction(
+  formData: FormData,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const gate = await requireOperator();
+  if (!gate.ok) return { ok: false, error: ADMIN_ERROR_MESSAGES.forbidden };
+  const result = await addBillingAllowlistEmail(formData.get("email"));
+  if (result.ok) {
+    revalidatePath("/admin/allowlist");
+    revalidatePath("/dashboard");
+  }
+  return result;
+}
+
+export async function removeBillingAllowlistAction(
+  formData: FormData,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const gate = await requireOperator();
+  if (!gate.ok) return { ok: false, error: ADMIN_ERROR_MESSAGES.forbidden };
+  const result = await removeBillingAllowlistEmail(formData.get("email"));
+  if (result.ok) {
+    revalidatePath("/admin/allowlist");
+    revalidatePath("/dashboard");
+  }
+  return result;
 }
 
 export async function savePlanCatalogAction(
