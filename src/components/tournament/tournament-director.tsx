@@ -1904,7 +1904,7 @@ function SetupForm({
               id="club-name"
               value={clubName}
               onChange={(event) => setClubName(event.target.value)}
-              placeholder="Haraya"
+              placeholder="Early Dinkers"
             />
           </div>
           <Button type="submit" variant="secondary">
