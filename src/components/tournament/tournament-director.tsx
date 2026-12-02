@@ -74,6 +74,7 @@ import {
   type TournamentState,
 } from "@/engine/tournament";
 import { MatchCard } from "@/components/tournament/match-card";
+import { TournamentGuide } from "@/components/tournament/tournament-walkthrough";
 import { SessionQr } from "@/components/session/session-qr";
 import { StandingsTable } from "@/components/tournament/standings-table";
 import { Button } from "@/components/ui/button";
@@ -368,7 +369,7 @@ export function TournamentDirector({
             </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2" data-tour="share">
           <Button variant="outline" asChild>
             <Link
               href={`/tournament/board/${publicToken}`}
@@ -442,30 +443,34 @@ export function TournamentDirector({
         </p>
       ) : null}
 
-      <div
-        className="flex flex-wrap gap-2"
-        role="group"
-        aria-label="Director views"
-      >
-        <Button
-          type="button"
-          variant={desk === "tournament" ? "default" : "outline"}
-          aria-pressed={desk === "tournament"}
-          onClick={() => setDesk("tournament")}
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          className="flex flex-wrap gap-2"
+          role="group"
+          aria-label="Director views"
+          data-tour="desks"
         >
-          Tournament
-        </Button>
-        <Button
-          type="button"
-          variant={desk === "sponsors" ? "default" : "outline"}
-          aria-pressed={desk === "sponsors"}
-          onClick={() => setDesk("sponsors")}
-        >
-          Sponsors
-          {event.sponsors.length > 0 ? (
-            <span className="tabular-nums">{event.sponsors.length}</span>
-          ) : null}
-        </Button>
+          <Button
+            type="button"
+            variant={desk === "tournament" ? "default" : "outline"}
+            aria-pressed={desk === "tournament"}
+            onClick={() => setDesk("tournament")}
+          >
+            Tournament
+          </Button>
+          <Button
+            type="button"
+            variant={desk === "sponsors" ? "default" : "outline"}
+            aria-pressed={desk === "sponsors"}
+            onClick={() => setDesk("sponsors")}
+          >
+            Sponsors
+            {event.sponsors.length > 0 ? (
+              <span className="tabular-nums">{event.sponsors.length}</span>
+            ) : null}
+          </Button>
+        </div>
+        <TournamentGuide desk={desk} phase={state.phase} setDesk={setDesk} />
       </div>
 
       {desk === "sponsors" ? (
@@ -612,7 +617,7 @@ function TournamentPanels({
           onRemoveClub={(name) => runEvent(() => removeClub(event, name))}
         />
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-6" data-tour="scores">
           {canUndoDraw(state) ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3">
               <p className="text-sm text-amber-100">
@@ -1038,7 +1043,10 @@ function SponsorLogos({
   }
 
   return (
-    <section className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+    <section
+      className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"
+      data-tour="sponsors"
+    >
       <div className="space-y-1">
         <h2 className="text-sm font-medium">Sponsors</h2>
         <p className="text-sm text-[var(--muted)]">
@@ -1222,7 +1230,10 @@ function CategoryBar({
     removeLabel.length > 0 && removeConfirm.trim() === removeLabel;
 
   return (
-    <section className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+    <section
+      className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"
+      data-tour="categories"
+    >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-sm font-medium">Categories</h2>
@@ -1699,7 +1710,10 @@ function CategoryCourts({
   const division = displayDivision(state);
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+    <section
+      className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]"
+      data-tour="courts"
+    >
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--border)] px-5 py-4">
         <div className="space-y-1">
           <h2 className="text-sm font-medium">Courts used for {division}</h2>
@@ -1826,7 +1840,10 @@ function SetupForm({
         : planMessage;
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+    <div
+      className="grid items-start gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]"
+      data-tour="setup"
+    >
       <section className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
         <div className="space-y-1">
           <Label htmlFor="tournament-name">Tournament</Label>
