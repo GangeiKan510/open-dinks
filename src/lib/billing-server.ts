@@ -1,5 +1,6 @@
 import {
   resolveFeatureAccess,
+  withBillingAllowlist,
   type ClubStatus,
   type FeatureAccess,
 } from "@/lib/entitlements";
@@ -27,6 +28,7 @@ const OPEN_ACCESS: LoadedFeatureAccess = {
   phase: "active",
   trialDaysLeft: 0,
   awaitingPlanChoice: false,
+  comped: false,
   clubPeriodEnd: null,
   tournamentStartsOn: null,
   tournamentThrough: null,
@@ -94,21 +96,46 @@ export async function loadFeatureAccess(
   const clubStatus = isClubStatus(billing?.club_status ?? "")
     ? billing!.club_status
     : "none";
-  const access = resolveFeatureAccess({
-    now,
-    timeZone,
-    trialEndsAt: billing?.trial_ends_at ?? null,
-    clubStatus,
-    clubPeriodEnd: billing?.club_period_end ?? null,
-    choiceMade:
-      !choiceColumnReady ||
-      billingResult.error != null ||
-      billing?.choice_made_at != null,
-    passes: (passesResult.data ?? []).map((pass) => ({
-      startsOn: pass.starts_on,
-      endsOn: pass.ends_on,
-    })),
-  });
+  const allowlisted = await currentEmailAllowlisted(supabase);
+  const access = withAllowlist(
+    resolveFeatureAccess({
+      now,
+      timeZone,
+      trialEndsAt: billing?.trial_ends_at ?? null,
+      clubStatus,
+      clubPeriodEnd: billing?.club_period_end ?? null,
+      choiceMade:
+        !choiceColumnReady ||
+        billingResult.error != null ||
+        billing?.choice_made_at != null,
+      passes: (passesResult.data ?? []).map((pass) => ({
+        startsOn: pass.starts_on,
+        endsOn: pass.ends_on,
+      })),
+    }),
+    allowlisted,
+  );
 
   return { ...access, schemaReady: true };
+}
+
+function withAllowlist(
+  access: FeatureAccess,
+  allowlisted: boolean,
+): FeatureAccess {
+  return allowlisted ? withBillingAllowlist(access) : access;
+}
+
+/** True only for the signed-in email. A missing migration does not grant access. */
+async function currentEmailAllowlisted(
+  supabase: ServerClient,
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc("billing_allowlisted");
+  if (error) {
+    if (!isMissingSchemaError(error)) {
+      console.error("[billing] allowlist check failed", error.code);
+    }
+    return false;
+  }
+  return data === true;
 }

@@ -357,41 +357,50 @@ export function PlanSummary() {
   const tournamentDates = tournamentDetail(access);
   const clubExpiry = formatWhen(access.clubPeriodEnd, timeZone);
   const clubReceiptPending = proofWaiting(proofs, "club", null) != null;
-  const onTrial = access.phase === "trial";
+  const onTrial = access.phase === "trial" && !access.comped;
   const subscribed = access.clubPaid || Boolean(tournamentDates);
-  const clubTile = onTrial
+  const clubTile = access.comped
     ? {
-        icon: <Clock className="h-4 w-4" aria-hidden />,
-        title: `${access.trialDaysLeft} ${daysLabel} left`,
+        icon: <Check className="h-4 w-4" aria-hidden />,
+        title: "Whitelisted",
         detail: catalog.booking
-          ? "Open play and bookings stay open until the trial ends."
-          : "Open play stays open until the trial ends.",
-        tone: "waiting" as const,
+          ? "Open play and bookings are open."
+          : "Open play is open.",
+        tone: "active" as const,
       }
-    : access.clubPaid
+    : onTrial
       ? {
-          icon: <Check className="h-4 w-4" aria-hidden />,
-          title: clubExpiry ? `Through ${clubExpiry}` : "Active",
+          icon: <Clock className="h-4 w-4" aria-hidden />,
+          title: `${access.trialDaysLeft} ${daysLabel} left`,
           detail: catalog.booking
-            ? "Open play and bookings are open."
-            : "Open play is open.",
-          tone: "active" as const,
+            ? "Open play and bookings stay open until the trial ends."
+            : "Open play stays open until the trial ends.",
+          tone: "waiting" as const,
         }
-      : clubReceiptPending
+      : access.clubPaid
         ? {
-            icon: <Clock className="h-4 w-4" aria-hidden />,
-            title: "Waiting on approval",
-            detail: clubPlanStatusCopy(true),
-            tone: "waiting" as const,
+            icon: <Check className="h-4 w-4" aria-hidden />,
+            title: clubExpiry ? `Through ${clubExpiry}` : "Active",
+            detail: catalog.booking
+              ? "Open play and bookings are open."
+              : "Open play is open.",
+            tone: "active" as const,
           }
-        : {
-            icon: <Lock className="h-4 w-4" aria-hidden />,
-            title: "Paused",
-            detail: access.clubTrialAvailable
-              ? "The free trial is still available, or pay for a club month."
-              : "Pay for a club month to open play and bookings.",
-            tone: "idle" as const,
-          };
+        : clubReceiptPending
+          ? {
+              icon: <Clock className="h-4 w-4" aria-hidden />,
+              title: "Waiting on approval",
+              detail: clubPlanStatusCopy(true),
+              tone: "waiting" as const,
+            }
+          : {
+              icon: <Lock className="h-4 w-4" aria-hidden />,
+              title: "Paused",
+              detail: access.clubTrialAvailable
+                ? "The free trial is still available, or pay for a club month."
+                : "Pay for a club month to open play and bookings.",
+              tone: "idle" as const,
+            };
   const tournamentTitle =
     access.tournamentGrace && access.tournamentThrough
       ? formatTournamentDates(
@@ -399,28 +408,40 @@ export function PlanSummary() {
           access.tournamentThrough,
         )
       : tournamentDates;
-  const tournamentTile = tournamentTitle
+  const tournamentTile = access.comped
     ? {
         icon: <Trophy className="h-4 w-4" aria-hidden />,
-        title: tournamentTitle,
-        detail: access.tournamentGrace
-          ? "Open until 6:00 AM."
-          : access.tournament
-            ? "Open today."
-            : "Not open yet. Tournament mode starts on these days.",
-        tone: access.tournament ? ("active" as const) : ("waiting" as const),
+        title: "Whitelisted",
+        detail: "Tournament mode is open.",
+        tone: "active" as const,
       }
-    : {
-        icon: <Trophy className="h-4 w-4" aria-hidden />,
-        title: "No days yet",
-        detail: "Buy days when you want tournament mode.",
-        tone: "idle" as const,
-      };
+    : tournamentTitle
+      ? {
+          icon: <Trophy className="h-4 w-4" aria-hidden />,
+          title: tournamentTitle,
+          detail: access.tournamentGrace
+            ? "Open until 6:00 AM."
+            : access.tournament
+              ? "Open today."
+              : "Not open yet. Tournament mode starts on these days.",
+          tone: access.tournament ? ("active" as const) : ("waiting" as const),
+        }
+      : {
+          icon: <Trophy className="h-4 w-4" aria-hidden />,
+          title: "No days yet",
+          detail: "Buy days when you want tournament mode.",
+          tone: "idle" as const,
+        };
 
   return (
     <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
-        {onTrial ? (
+        {access.comped ? (
+          <span className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--highlight)]">
+            <Check className="h-4 w-4 shrink-0" aria-hidden />
+            Whitelisted
+          </span>
+        ) : onTrial ? (
           <span className="inline-flex items-center gap-1.5 text-sm font-medium text-amber-100">
             <Clock className="h-4 w-4 shrink-0" aria-hidden />
             Free trial
@@ -631,10 +652,15 @@ function PlansDialog({
     setTrackedOpen(open);
     if (!open) setCheckout(null);
   }
-  const heading = checkoutHeading(checkout, {
-    plans: "Plans",
-    plansDetail: "Open play and tournament days are separate.",
-  });
+  const heading = access.comped
+    ? {
+        title: "Whitelisted",
+        detail: "This account does not pay for club or tournament access.",
+      }
+    : checkoutHeading(checkout, {
+        plans: "Plans",
+        plansDetail: "Open play and tournament days are separate.",
+      });
 
   function handleOpenChange(next: boolean) {
     if (!next) setCheckout(null);
@@ -658,7 +684,38 @@ function PlansDialog({
             </p>
           ) : null}
 
-          {checkout ? (
+          {access.comped ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <article className="flex flex-col rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4">
+                <p className="text-xs font-medium uppercase tracking-[0.16em] text-[var(--muted)]">
+                  Club
+                </p>
+                <p className="mt-2 font-[family-name:var(--font-display)] text-3xl">
+                  Whitelisted
+                </p>
+                <ul className="mt-4 space-y-1.5 text-sm">
+                  <li>Open play and the host console are open.</li>
+                  {catalog.booking ? (
+                    <li>Court and coaching bookings are open.</li>
+                  ) : null}
+                  <li>No monthly charge.</li>
+                </ul>
+              </article>
+              <article className="flex flex-col rounded-xl border border-amber-300/80 bg-[linear-gradient(165deg,rgba(251,191,36,0.22),var(--surface))] p-4 shadow-[0_0_32px_-18px_#fbbf24]">
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-amber-200">
+                  <Crown className="h-3.5 w-3.5" aria-hidden />
+                  Premium
+                </p>
+                <p className="mt-2 font-[family-name:var(--font-display)] text-3xl text-amber-200">
+                  Whitelisted
+                </p>
+                <p className="mt-3 text-sm text-amber-100/80">
+                  Tournament mode is open, including building brackets. No day
+                  charge.
+                </p>
+              </article>
+            </div>
+          ) : checkout ? (
             <CheckoutPanel
               kind={checkout}
               today={today}
