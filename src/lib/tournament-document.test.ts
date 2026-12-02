@@ -11,7 +11,7 @@ import {
 describe("tournament documents", () => {
   it("reads an older single-division save", () => {
     const raw = JSON.stringify({
-      name: "HARAYA CUP",
+      name: "EARLY DINKERS CUP",
       division: "Mens Beginners",
       courtCount: 3,
       phase: "setup",
@@ -20,7 +20,7 @@ describe("tournament documents", () => {
       matches: [],
     });
     const event = readLegacyTournament(raw);
-    expect(event?.name).toBe("HARAYA CUP");
+    expect(event?.name).toBe("EARLY DINKERS CUP");
     expect(event?.categories[0]?.division).toBe("Mens Beginners");
   });
 
