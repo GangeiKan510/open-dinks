@@ -18,6 +18,7 @@ import {
   matchWinnerId,
   wildcardTeamIds,
   pointsToWin,
+  roundLabel,
   SPONSOR_TIER_LABELS,
   SPONSOR_TIERS,
   type SponsorTier,
@@ -259,6 +260,15 @@ export function TournamentBoard({
                       ) : null}
                       {category.phase === "bracket" ? (
                         <BracketStrip state={category} />
+                      ) : null}
+                      {category.groups.length > 0 ? (
+                        <p className="text-sm text-white/60">
+                          Highlighted teams{" "}
+                          {category.phase === "bracket"
+                            ? "moved on to"
+                            : "are in line for"}{" "}
+                          the {knockoutEntryLabel(category)}.
+                        </p>
                       ) : null}
                       <div className="grid gap-4 lg:grid-cols-2">
                         {category.groups.map((group) => (
@@ -537,6 +547,19 @@ function queueLabel(position: number | undefined, matchNumber: number): string {
   return `${ordinal(position)} · M${matchNumber}`;
 }
 
+/** Name of the first knockout round these pools feed. */
+function knockoutEntryLabel(state: TournamentState): string {
+  const advancing = state.groups.reduce(
+    (count, group) =>
+      count + Math.min(state.advancePerGroup, group.teamIds.length),
+    0,
+  );
+  if (advancing < 2) return "knockout";
+  let size = 1;
+  while (size < advancing) size *= 2;
+  return roundLabel(size / 2, 1, Math.log2(size)).toLowerCase();
+}
+
 function ordinal(value: number): string {
   const ones = value % 10;
   const tens = value % 100;
@@ -613,31 +636,42 @@ function GroupCard({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr
-              key={row.teamId}
-              className={cn(
-                "border-t border-white/10",
-                wildcards.has(row.teamId) && "bg-white/10",
-              )}
-            >
-              <td className="px-3 py-2">
-                {row.rank}. {row.name}
-                {wildcards.has(row.teamId) ? (
-                  <span className="ml-2 text-xs uppercase tracking-[0.12em] text-white/50">
-                    Wild card
-                  </span>
-                ) : null}
-              </td>
-              <td className="px-3 py-2 text-right tabular-nums">{row.wins}</td>
-              <td className="px-3 py-2 text-right tabular-nums">
-                {row.losses}
-              </td>
-              <td className="px-3 py-2 text-right tabular-nums">
-                {formatDiff(row.diff)}
-              </td>
-            </tr>
-          ))}
+          {rows.map((row) => {
+            const proceeds =
+              row.rank <= state.advancePerGroup || wildcards.has(row.teamId);
+            return (
+              <tr
+                key={row.teamId}
+                className={cn(
+                  "border-t border-white/10",
+                  proceeds && "bg-[var(--highlight)]/15",
+                )}
+              >
+                <td
+                  className={cn(
+                    "px-3 py-2",
+                    proceeds && "font-medium text-[var(--highlight)]",
+                  )}
+                >
+                  {row.rank}. {row.name}
+                  {wildcards.has(row.teamId) ? (
+                    <span className="ml-2 text-xs uppercase tracking-[0.12em] text-[var(--highlight)]/80">
+                      Wild card
+                    </span>
+                  ) : null}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {row.wins}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {row.losses}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {formatDiff(row.diff)}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </section>
