@@ -12,7 +12,9 @@ import {
   Check,
   LayoutDashboard,
   Monitor,
+  Plus,
   QrCode,
+  Trash2,
   TriangleAlert,
   Trophy,
 } from "lucide-react";
@@ -151,7 +153,6 @@ export function TournamentDirector({
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<LiveView | null>(null);
   const [filter, setFilter] = useState<MatchFilter>("unreported");
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
   const [showUmpire, setShowUmpire] = useState(false);
   const [umpireUrl, setUmpireUrl] = useState<string | null>(null);
@@ -306,7 +307,6 @@ export function TournamentDirector({
     try {
       commit(action());
       setError(null);
-      setConfirmRemove(false);
       return true;
     } catch (caught) {
       setError(
@@ -483,7 +483,7 @@ export function TournamentDirector({
           state={state}
           view={view}
           filter={filter}
-          confirmRemove={confirmRemove}
+          error={error}
           champion={champion}
           run={run}
           runEvent={runEvent}
@@ -491,7 +491,7 @@ export function TournamentDirector({
           clear={clear}
           setPicked={setPicked}
           setFilter={setFilter}
-          setConfirmRemove={setConfirmRemove}
+          onClearError={() => setError(null)}
           undoOpen={undoOpen}
           setUndoOpen={setUndoOpen}
         />
@@ -507,7 +507,7 @@ function TournamentPanels({
   state,
   view,
   filter,
-  confirmRemove,
+  error,
   champion,
   run,
   runEvent,
@@ -515,7 +515,7 @@ function TournamentPanels({
   clear,
   setPicked,
   setFilter,
-  setConfirmRemove,
+  onClearError,
   undoOpen,
   setUndoOpen,
 }: {
@@ -525,7 +525,7 @@ function TournamentPanels({
   state: TournamentState;
   view: LiveView;
   filter: MatchFilter;
-  confirmRemove: boolean;
+  error: string | null;
   champion: ReturnType<typeof bracketChampion>;
   run: (action: () => TournamentState) => boolean;
   runEvent: (action: () => TournamentEvent) => boolean;
@@ -533,7 +533,7 @@ function TournamentPanels({
   clear: (matchId: string) => void;
   setPicked: (picked: LiveView | null) => void;
   setFilter: (filter: MatchFilter) => void;
-  setConfirmRemove: (confirm: boolean) => void;
+  onClearError: () => void;
   undoOpen: boolean;
   setUndoOpen: (open: boolean) => void;
 }) {
@@ -581,18 +581,15 @@ function TournamentPanels({
     <>
       <CategoryBar
         event={event}
-        confirmRemove={confirmRemove}
+        error={error}
         onSelect={(categoryId) => {
           setPicked(null);
           clearSwapSelection();
           runEvent(() => selectCategory(event, categoryId));
         }}
         onAdd={(name) => runEvent(() => addCategory(event, name))}
-        onRemove={() => {
-          if (confirmRemove) runEvent(() => removeCategory(event, state.id));
-          else setConfirmRemove(true);
-        }}
-        onCancelRemove={() => setConfirmRemove(false)}
+        onRemove={() => runEvent(() => removeCategory(event, state.id))}
+        onClearError={onClearError}
       />
 
       {champion ? (
@@ -1187,25 +1184,81 @@ function SponsorLogos({
 
 function CategoryBar({
   event,
-  confirmRemove,
+  error,
   onSelect,
   onAdd,
   onRemove,
-  onCancelRemove,
+  onClearError,
 }: {
   event: TournamentEvent;
-  confirmRemove: boolean;
+  error: string | null;
   onSelect: (categoryId: string) => void;
   onAdd: (name: string) => boolean;
-  onRemove: () => void;
-  onCancelRemove: () => void;
+  onRemove: () => boolean;
+  onClearError: () => void;
 }) {
   const [name, setName] = useState("");
+  const [addOpen, setAddOpen] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removeConfirm, setRemoveConfirm] = useState("");
+  const [removeAttempted, setRemoveAttempted] = useState(false);
+  const active = event.categories.find(
+    (category) => category.id === event.activeCategoryId,
+  );
+
+  function closeAdd() {
+    setAddOpen(false);
+    setName("");
+  }
+
+  function closeRemove() {
+    setRemoveOpen(false);
+    setRemoveConfirm("");
+    setRemoveAttempted(false);
+  }
+
+  const removeLabel = active ? displayDivision(active) : "";
+  const removeConfirmed =
+    removeLabel.length > 0 && removeConfirm.trim() === removeLabel;
 
   return (
     <section className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">Categories</h2>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-sm font-medium">Categories</h2>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              aria-label="Add category"
+              onClick={() => {
+                onClearError();
+                setName("");
+                setAddOpen(true);
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden />
+              Add
+            </Button>
+            {event.categories.length > 1 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-label="Remove category"
+                onClick={() => {
+                  onClearError();
+                  setRemoveConfirm("");
+                  setRemoveAttempted(false);
+                  setRemoveOpen(true);
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                Remove
+              </Button>
+            ) : null}
+          </div>
+        </div>
         <p className="text-sm text-[var(--muted)]">
           They play at the same time and share the courts.
         </p>
@@ -1231,35 +1284,136 @@ function CategoryBar({
           );
         })}
       </div>
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(submit) => {
-          submit.preventDefault();
-          if (!onAdd(name)) return;
-          setName("");
+
+      <Dialog
+        open={addOpen}
+        onOpenChange={(open) => {
+          if (open) setAddOpen(true);
+          else closeAdd();
         }}
       >
-        <div className="min-w-[12rem] flex-1 space-y-1">
-          <Label htmlFor="new-category">New category</Label>
-          <Input
-            id="new-category"
-            value={name}
-            onChange={(change) => setName(change.target.value)}
-            placeholder="Womens Open"
-          />
-        </div>
-        <Button type="submit">Add category</Button>
-        {event.categories.length > 1 ? (
-          <Button type="button" variant="ghost" onClick={onRemove}>
-            {confirmRemove ? "Remove this category" : "Remove category"}
-          </Button>
-        ) : null}
-        {confirmRemove ? (
-          <Button type="button" variant="ghost" onClick={onCancelRemove}>
-            Cancel
-          </Button>
-        ) : null}
-      </form>
+        <DialogContent
+          onOpenAutoFocus={(focusEvent) => {
+            focusEvent.preventDefault();
+            document.getElementById("new-category")?.focus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Add category</DialogTitle>
+            <DialogDescription>
+              It plays at the same time and shares the courts.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={(submit) => {
+              submit.preventDefault();
+              if (!onAdd(name)) return;
+              closeAdd();
+            }}
+          >
+            <div className="space-y-1">
+              <Label htmlFor="new-category">Category</Label>
+              <Input
+                id="new-category"
+                value={name}
+                onChange={(change) => setName(change.target.value)}
+                placeholder="Womens Open"
+              />
+            </div>
+            {error ? (
+              <p
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+                role="alert"
+              >
+                {error}
+              </p>
+            ) : null}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={closeAdd}>
+                Cancel
+              </Button>
+              <Button type="submit">Add category</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={removeOpen}
+        onOpenChange={(open) => {
+          if (open) setRemoveOpen(true);
+          else closeRemove();
+        }}
+      >
+        <DialogContent
+          onOpenAutoFocus={(focusEvent) => {
+            focusEvent.preventDefault();
+            document.getElementById("confirm-remove-category")?.focus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Remove {removeLabel}?</DialogTitle>
+            <DialogDescription>
+              Type {removeLabel} to confirm. Players, matches, and scores in
+              that category are removed. The other categories stay.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={(submit) => {
+              submit.preventDefault();
+              if (!removeConfirmed) {
+                setRemoveAttempted(true);
+                return;
+              }
+              if (!onRemove()) return;
+              closeRemove();
+            }}
+          >
+            <div className="space-y-1">
+              <Label htmlFor="confirm-remove-category">Category name</Label>
+              <Input
+                id="confirm-remove-category"
+                value={removeConfirm}
+                onChange={(change) => setRemoveConfirm(change.target.value)}
+                placeholder={removeLabel}
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={removeAttempted && !removeConfirmed}
+              />
+            </div>
+            {removeAttempted && !removeConfirmed ? (
+              <p
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+                role="alert"
+              >
+                Type {removeLabel} to remove it.
+              </p>
+            ) : null}
+            {error ? (
+              <p
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+                role="alert"
+              >
+                {error}
+              </p>
+            ) : null}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={closeRemove}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="danger"
+                disabled={!removeConfirmed}
+              >
+                Remove category
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
