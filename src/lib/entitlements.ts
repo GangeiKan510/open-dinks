@@ -55,6 +55,8 @@ export type FeatureAccess = {
   trialDaysLeft: number;
   /** True until the host starts a trial or pays for club or tournament access. */
   awaitingPlanChoice: boolean;
+  /** True when an operator excused this email from payment. */
+  comped: boolean;
   clubPeriodEnd: string | null;
   /** First local date of the passes that cover today. */
   tournamentStartsOn: string | null;
@@ -395,9 +397,26 @@ export function resolveFeatureAccess(snapshot: BillingSnapshot): FeatureAccess {
       !clubPaid &&
       !inTrial &&
       !tournamentSetup,
+    comped: false,
     clubPeriodEnd: clubPaid ? snapshot.clubPeriodEnd : null,
     tournamentStartsOn,
     tournamentThrough,
     tournamentGrace,
+  };
+}
+
+/** Opens club and tournament use without recording a payment. */
+export function withBillingAllowlist(access: FeatureAccess): FeatureAccess {
+  return {
+    ...access,
+    openPlay: true,
+    booking: true,
+    tournament: true,
+    tournamentSetup: true,
+    clubPaid: true,
+    clubTrialAvailable: false,
+    phase: "active",
+    awaitingPlanChoice: false,
+    comped: true,
   };
 }

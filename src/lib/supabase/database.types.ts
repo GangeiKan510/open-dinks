@@ -232,6 +232,21 @@ export type Database = {
         };
         Relationships: [];
       };
+      billing_allowlist: {
+        Row: {
+          email: string;
+          created_at: string;
+        };
+        Insert: {
+          email: string;
+          created_at?: string;
+        };
+        Update: {
+          email?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       discount_codes: {
         Row: {
           id: string;
@@ -891,6 +906,10 @@ export type Database = {
     Functions: {
       tournament_desk_open: {
         Args: { p_token: string };
+        Returns: boolean;
+      };
+      billing_allowlisted: {
+        Args: Record<string, never>;
         Returns: boolean;
       };
       platform_catalog: {
