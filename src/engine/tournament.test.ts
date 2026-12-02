@@ -1397,8 +1397,8 @@ describe("umpire rally", () => {
 describe("club wins", () => {
   it("tallies reported match wins by club across categories", () => {
     let event = addClub(
-      createTournamentEvent({ name: "HARAYA CUP" }),
-      "Haraya",
+      createTournamentEvent({ name: "EARLY DINKERS CUP" }),
+      "Early Dinkers",
     );
     event = addClub(event, "Dinks");
     const mens = {
@@ -1406,7 +1406,7 @@ describe("club wins", () => {
       id: "category-1",
       phase: "groups" as const,
       teams: [
-        { ...team("a", "Alpha"), club: "Haraya" },
+        { ...team("a", "Alpha"), club: "Early Dinkers" },
         { ...team("b", "Bravo"), club: "Dinks" },
         team("c", "Gamma"),
       ],
@@ -1431,27 +1431,27 @@ describe("club wins", () => {
       id: womensId,
       phase: "groups",
       teams: [
-        { ...team("a", "Wynn"), club: "Haraya" },
+        { ...team("a", "Wynn"), club: "Early Dinkers" },
         { ...team("b", "West"), club: "Dinks" },
       ],
       matches: [scored("w1", "g1", "a", "b", 11, 9)],
     });
     expect(clubStandings(event)).toEqual([
-      { club: "Haraya", wins: 2, losses: 0 },
+      { club: "Early Dinkers", wins: 2, losses: 0 },
       { club: "Dinks", wins: 0, losses: 2 },
     ]);
   });
 
   it("keeps the list spelling and clears a club when it is removed", () => {
-    let event = addClub(createTournamentEvent(), "Haraya");
+    let event = addClub(createTournamentEvent(), "Early Dinkers");
     let state = addTeam(activeCategory(event), "Ada", "Bea");
     expect(() => assignTeamClub(state, "team-1", "Other", event.clubs)).toThrow(
       /club/i,
     );
-    state = assignTeamClub(state, "team-1", "haraya", event.clubs);
-    expect(state.teams[0]?.club).toBe("Haraya");
+    state = assignTeamClub(state, "team-1", "early dinkers", event.clubs);
+    expect(state.teams[0]?.club).toBe("Early Dinkers");
     event = commitCategory(event, state.id, state);
-    event = removeClub(event, "Haraya");
+    event = removeClub(event, "Early Dinkers");
     expect(event.clubs).toEqual([]);
     expect(event.categories[0]?.teams[0]?.club).toBeNull();
     expect(() => addClub(event, "  ")).toThrow(/club name/i);
@@ -1461,15 +1461,15 @@ describe("club wins", () => {
     const saved = createTournamentEvent();
     const category = {
       ...saved.categories[0],
-      teams: [{ ...team("a", "Alpha"), club: "Haraya" }],
+      teams: [{ ...team("a", "Alpha"), club: "Early Dinkers" }],
     };
     const event = normalizeTournamentEvent({
       ...saved,
       clubs: undefined as unknown as string[],
       categories: [category],
     });
-    expect(event.clubs).toEqual(["Haraya"]);
-    expect(event.categories[0]?.teams[0]?.club).toBe("Haraya");
+    expect(event.clubs).toEqual(["Early Dinkers"]);
+    expect(event.categories[0]?.teams[0]?.club).toBe("Early Dinkers");
   });
 });
 
@@ -1556,7 +1556,7 @@ describe("sponsor logos", () => {
 describe("tournament categories", () => {
   it("keeps an older single-division save as the first category", () => {
     const saved = {
-      name: "HARAYA CUP",
+      name: "EARLY DINKERS CUP",
       division: "Mens Beginners",
       courtCount: 3,
       phase: "setup",
@@ -1570,7 +1570,7 @@ describe("tournament categories", () => {
     const event = normalizeTournamentEvent(
       tournamentEventFromState(saved as unknown as TournamentState),
     );
-    expect(event.name).toBe("HARAYA CUP");
+    expect(event.name).toBe("EARLY DINKERS CUP");
     expect(event.categories).toHaveLength(1);
     expect(event.categories[0]?.division).toBe("Mens Beginners");
     expect(event.categories[0]?.teams[0]?.bracketIndex).toBeNull();
@@ -1581,7 +1581,7 @@ describe("tournament categories", () => {
   });
 
   it("adds a second category without clearing the first", () => {
-    let event = createTournamentEvent({ name: "HARAYA CUP" });
+    let event = createTournamentEvent({ name: "EARLY DINKERS CUP" });
     const first = addTeam(activeCategory(event), "Jules", "Sean");
     event = commitCategory(event, first.id, first);
     event = addCategory(event, "Womens Open");
@@ -1606,7 +1606,7 @@ describe("tournament categories", () => {
 
   it("uses the venue court count for every category", () => {
     const event = addCategory(
-      createTournamentEvent({ courtCount: 4, name: "HARAYA CUP" }),
+      createTournamentEvent({ courtCount: 4, name: "EARLY DINKERS CUP" }),
       "Womens Open",
     );
     const synced = applyVenueCourtCount(event, 3);
@@ -1632,7 +1632,10 @@ describe("tournament categories", () => {
   });
 
   it("shares courts when two categories are playing", () => {
-    let event = createTournamentEvent({ courtCount: 2, name: "HARAYA CUP" });
+    let event = createTournamentEvent({
+      courtCount: 2,
+      name: "EARLY DINKERS CUP",
+    });
     let mens = addNamed(activeCategory(event), [
       ["Smith", "Crozier"],
       ["Torres", "Doris"],
@@ -1688,7 +1691,10 @@ describe("tournament categories", () => {
   });
 
   it("keeps each category on the courts assigned to its venue", () => {
-    let event = createTournamentEvent({ courtCount: 7, name: "HARAYA CUP" });
+    let event = createTournamentEvent({
+      courtCount: 7,
+      name: "EARLY DINKERS CUP",
+    });
     let mens = addNamed(activeCategory(event), [
       ["Smith", "Crozier"],
       ["Torres", "Doris"],
@@ -1731,7 +1737,7 @@ describe("tournament categories", () => {
   });
 
   it("clears every category and keeps their names", () => {
-    let event = createTournamentEvent({ name: "HARAYA CUP" });
+    let event = createTournamentEvent({ name: "EARLY DINKERS CUP" });
     const first = addTeam(activeCategory(event), "Jules", "Sean");
     event = commitCategory(event, first.id, first);
     event = addCategory(event, "Womens Open");
@@ -1739,7 +1745,7 @@ describe("tournament categories", () => {
     event = commitCategory(event, second.id, second);
 
     const cleared = startOverEvent(event);
-    expect(cleared.name).toBe("HARAYA CUP");
+    expect(cleared.name).toBe("EARLY DINKERS CUP");
     expect(cleared.categories.map((category) => category.division)).toEqual([
       "Mixed 3.5",
       "Womens Open",
