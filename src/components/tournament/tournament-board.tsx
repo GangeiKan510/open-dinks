@@ -624,11 +624,12 @@ function GroupCard({
             <th className="px-3 py-2 font-medium" scope="col">
               Team
             </th>
-            {["W", "L", "+/-"].map((label) => (
+            {["W", "L", "+/-", "PTS"].map((label) => (
               <th
                 key={label}
                 className="px-3 py-2 text-right font-medium"
                 scope="col"
+                title={label === "PTS" ? "Points scored" : undefined}
               >
                 {label}
               </th>
@@ -668,6 +669,9 @@ function GroupCard({
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums">
                   {formatDiff(row.diff)}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {row.pointsFor}
                 </td>
               </tr>
             );
