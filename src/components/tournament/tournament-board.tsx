@@ -333,9 +333,9 @@ function SponsorTicker({ sponsors }: { sponsors: TournamentSponsor[] }) {
       const unitWidth = unit.getBoundingClientRect().width;
       const railWidth = rail.getBoundingClientRect().width;
       if (unitWidth <= 0 || railWidth <= 0) return;
-      // Each animated half must span the viewport so a single logo still
-      // paints a full-width bar and the -50% loop stays seamless.
-      setCopies(Math.max(1, Math.ceil(railWidth / unitWidth)));
+      // Repeat the row until one half covers the screen. Both halves stay
+      // the same width, so the -50% loop meets with no empty gap.
+      setCopies(Math.max(1, Math.ceil((railWidth + 1) / unitWidth)));
     };
 
     sync();
@@ -385,7 +385,7 @@ function TickerHalf({
   return (
     <div
       className={
-        copy ? "sponsor-ticker-copy flex min-w-full" : "flex min-w-full"
+        copy ? "sponsor-ticker-copy flex w-max shrink-0" : "flex w-max shrink-0"
       }
       aria-hidden={copy || undefined}
     >
