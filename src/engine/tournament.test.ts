@@ -24,6 +24,7 @@ import {
   generateBracket,
   generateGroups,
   groupStandings,
+  firstRoundSeedMatchups,
   isTournamentState,
   matchWinnerId,
   normalizeTournamentEvent,
@@ -43,10 +44,12 @@ import {
   setCategoryCourts,
   setCategoryFormat,
   setDrawSettings,
+  seededAdvancers,
   startOver,
   startOverEvent,
   swapMatches,
   teamName,
+  teamProfile,
   umpireChooseSide,
   umpireClaimMatch,
   umpireFinishGame,
@@ -369,6 +372,96 @@ describe("tournament standings", () => {
         rank: 2,
       }),
     ]);
+  });
+
+  it("lists played games, the game on court, and games still to play", () => {
+    const smith: TournamentTeam = {
+      ...team("a", "Smith / Crozier"),
+      players: ["Smith", "Crozier"],
+      club: "Early Dinkers",
+    };
+    const state: TournamentState = {
+      ...createTournament(),
+      phase: "groups",
+      teams: [smith, team("b", "Curley / Yang"), team("c", "Egure / Carrell")],
+      groups: [{ id: "g1", name: "Bracket A", teamIds: ["a", "b", "c"] }],
+      matches: [
+        scored("m1", "g1", "a", "b", 11, 4),
+        {
+          ...scored("m2", "g1", "a", "c", 0, 0),
+          games: [],
+          status: "unreported",
+          courtNumber: 2,
+          number: 2,
+        },
+        {
+          ...scored("m3", "g1", "b", "a", 0, 0),
+          games: [],
+          status: "unreported",
+          courtNumber: null,
+          number: 3,
+        },
+        {
+          ...scored("bye", "g1", "a", "b", 0, 0),
+          stage: "bracket",
+          groupId: null,
+          teamBId: null,
+          games: [],
+          status: "bye",
+          number: 4,
+        },
+      ],
+    };
+
+    expect(teamProfile(state, "a")).toMatchObject({
+      name: "Smith / Crozier",
+      players: ["Smith", "Crozier"],
+      club: "Early Dinkers",
+      groupName: "Bracket A",
+      wins: 1,
+      losses: 0,
+      diff: 7,
+      pointsFor: 11,
+      lines: [
+        {
+          when: "history",
+          label: "Bracket A",
+          opponentName: "Curley / Yang",
+          result: "W",
+          score: "11–4",
+          courtNumber: null,
+        },
+        {
+          when: "court",
+          label: "Bracket A",
+          opponentName: "Egure / Carrell",
+          result: null,
+          score: null,
+          courtNumber: 2,
+        },
+        {
+          when: "upcoming",
+          label: "Bracket A",
+          opponentName: "Curley / Yang",
+          result: null,
+          score: null,
+          courtNumber: null,
+        },
+        {
+          when: "history",
+          label: "Final",
+          opponentName: "Bye",
+          result: "W",
+          score: null,
+          courtNumber: null,
+        },
+      ],
+    });
+    expect(teamProfile(state, "b")?.lines[0]).toMatchObject({
+      result: "L",
+      score: "4–11",
+    });
+    expect(teamProfile(state, "missing")).toBeNull();
   });
 
   it("lets head-to-head outrank point differential when two teams share a win total", () => {
@@ -927,6 +1020,76 @@ describe("tournament bracket", () => {
         knockoutFill: "lucky" as KnockoutFill,
       }),
     ).toThrow(/byes or wild cards/i);
+  });
+
+  it("seeds earlier places ahead of later ones, then point difference, then points scored", () => {
+    const state: TournamentState = {
+      ...createTournament({ advancePerGroup: 2, courtCount: 4 }),
+      phase: "groups",
+      teams: [
+        team("c1", "Cedar"),
+        team("c2", "Clay"),
+        team("b1", "Baker"),
+        team("b2", "Birch"),
+        team("a1", "Alpha"),
+        team("a2", "Able"),
+        team("d1", "Drew"),
+        team("d2", "Dale"),
+      ],
+      groups: [
+        { id: "ga", name: "Bracket A", teamIds: ["a1", "a2"] },
+        { id: "gb", name: "Bracket B", teamIds: ["b1", "b2"] },
+        { id: "gc", name: "Bracket C", teamIds: ["c1", "c2"] },
+        { id: "gd", name: "Bracket D", teamIds: ["d1", "d2"] },
+      ],
+      matches: [
+        scored("ma", "ga", "a1", "a2", 11, 2),
+        scored("mb", "gb", "b1", "b2", 15, 6),
+        scored("mc", "gc", "c1", "c2", 11, 0),
+        scored("md", "gd", "d1", "d2", 11, 7),
+      ],
+    };
+
+    const seeds = seededAdvancers(state);
+    expect(
+      seeds.map((row) => [row.seed, row.name, row.diff, row.pointsFor]),
+    ).toEqual([
+      [1, "Cedar", 11, 11],
+      [2, "Baker", 9, 15],
+      [3, "Alpha", 9, 11],
+      [4, "Drew", 4, 11],
+      [5, "Dale", -4, 7],
+      [6, "Birch", -9, 6],
+      [7, "Able", -9, 2],
+      [8, "Clay", -11, 0],
+    ]);
+    expect(seeds.map((row) => row.groupName)).toEqual([
+      "Bracket C",
+      "Bracket B",
+      "Bracket A",
+      "Bracket D",
+      "Bracket D",
+      "Bracket B",
+      "Bracket A",
+      "Bracket C",
+    ]);
+    expect(firstRoundSeedMatchups(seeds.length)).toEqual([
+      { seed: 1, opponentSeed: 8 },
+      { seed: 4, opponentSeed: 5 },
+      { seed: 2, opponentSeed: 7 },
+      { seed: 3, opponentSeed: 6 },
+    ]);
+
+    const built = generateBracket(state);
+    const quarters = built.matches
+      .filter((match) => match.stage === "bracket" && match.round === 1)
+      .sort((a, b) => a.slot - b.slot);
+    expect(quarters.map((match) => [match.teamAId, match.teamBId])).toEqual([
+      ["c1", "c2"],
+      ["d1", "d2"],
+      ["b1", "a2"],
+      ["a1", "b2"],
+    ]);
   });
 
   it("fills open quarterfinal spots with the best runners-up", () => {

@@ -53,6 +53,7 @@ import {
   SPONSOR_TIER_LABELS,
   SPONSOR_TIERS,
   reportMatchScore,
+  seededAdvancers,
   selectCategory,
   setCategoryCourts,
   setCategoryFormat,
@@ -76,6 +77,7 @@ import {
 import { MatchCard } from "@/components/tournament/match-card";
 import { TournamentGuide } from "@/components/tournament/tournament-walkthrough";
 import { SessionQr } from "@/components/session/session-qr";
+import { SeedOrder } from "@/components/tournament/seed-order";
 import { StandingsTable } from "@/components/tournament/standings-table";
 import { Button } from "@/components/ui/button";
 import {
@@ -2341,12 +2343,21 @@ function MatchColumn({
     return true;
   });
   const progress = stageProgress(state, stage);
+  const stageDone = progress.total > 0 && progress.reported === progress.total;
+  const showSeeds =
+    stage === "groups" &&
+    matches.length === 0 &&
+    stageDone &&
+    state.phase === "bracket" &&
+    seededAdvancers(state).length > 0;
 
   return (
     <div className="space-y-3">
-      {matches.length === 0 ? (
+      {showSeeds ? (
+        <SeedOrder state={state} />
+      ) : matches.length === 0 ? (
         <p className="rounded-xl border border-dashed border-[var(--border)] px-4 py-8 text-sm text-[var(--muted)]">
-          {progress.total > 0 && progress.reported === progress.total
+          {stageDone
             ? "Every bracket match has a score."
             : "No matches in this filter."}
         </p>
