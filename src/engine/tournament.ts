@@ -2177,6 +2177,115 @@ export function teamName(
   return state.teams.find((team) => team.id === teamId)?.name ?? "TBD";
 }
 
+export interface TeamMatchLine {
+  matchId: string;
+  /** Played result, game on a court, or still waiting. */
+  when: "history" | "court" | "upcoming";
+  /** Pool name, or the knockout round. */
+  label: string;
+  opponentName: string;
+  result: "W" | "L" | null;
+  /** This team's points first, one entry per game. */
+  score: string | null;
+  courtNumber: number | null;
+}
+
+export interface TeamProfile {
+  teamId: string;
+  name: string;
+  players: string[];
+  club: string | null;
+  groupName: string | null;
+  wins: number;
+  losses: number;
+  diff: number;
+  pointsFor: number;
+  lines: TeamMatchLine[];
+}
+
+/** Played games, the game on court, and games still to play for one team. */
+export function teamProfile(
+  state: TournamentState,
+  teamId: string,
+): TeamProfile | null {
+  const team = state.teams.find((item) => item.id === teamId);
+  if (!team) return null;
+  const group = state.groups.find((item) => item.teamIds.includes(teamId));
+  const standing = group
+    ? groupStandings(state, group.id).find((row) => row.teamId === teamId)
+    : undefined;
+  const roundNames = new Map<string, string>();
+  for (const column of bracketColumns(state)) {
+    for (const bracketGroup of column.groups) {
+      for (const match of bracketGroup.matches) {
+        roundNames.set(match.id, bracketGroup.label);
+      }
+    }
+  }
+
+  const involved = state.matches
+    .filter((match) => match.teamAId === teamId || match.teamBId === teamId)
+    .slice()
+    .sort((a, b) => {
+      const stage =
+        Number(a.stage === "bracket") - Number(b.stage === "bracket");
+      return stage || a.number - b.number || a.slot - b.slot;
+    });
+
+  return {
+    teamId,
+    name: team.name,
+    players: [...team.players],
+    club: team.club,
+    groupName: group?.name ?? null,
+    wins: standing?.wins ?? 0,
+    losses: standing?.losses ?? 0,
+    diff: standing?.diff ?? 0,
+    pointsFor: standing?.pointsFor ?? 0,
+    lines: involved.map((match) =>
+      teamMatchLine(state, match, teamId, roundNames),
+    ),
+  };
+}
+
+function teamMatchLine(
+  state: TournamentState,
+  match: TournamentMatch,
+  teamId: string,
+  roundNames: Map<string, string>,
+): TeamMatchLine {
+  const side = match.teamAId === teamId ? "a" : "b";
+  const opponentId = side === "a" ? match.teamBId : match.teamAId;
+  const winnerId = matchWinnerId(match);
+  const groupName =
+    state.groups.find((group) => group.id === match.groupId)?.name ?? "Pool";
+  const when =
+    match.status === "reported" || match.status === "bye"
+      ? "history"
+      : match.courtNumber != null
+        ? "court"
+        : "upcoming";
+  return {
+    matchId: match.id,
+    when,
+    label:
+      match.stage === "groups"
+        ? groupName
+        : (roundNames.get(match.id) ?? "Finals"),
+    opponentName: match.status === "bye" ? "Bye" : teamName(state, opponentId),
+    result: winnerId == null ? null : winnerId === teamId ? "W" : "L",
+    score:
+      match.status === "reported" && match.games.length > 0
+        ? match.games
+            .map((game) =>
+              side === "a" ? `${game.a}–${game.b}` : `${game.b}–${game.a}`,
+            )
+            .join(", ")
+        : null,
+    courtNumber: when === "court" ? match.courtNumber : null,
+  };
+}
+
 export function bracketName(index: number): string {
   return `Bracket ${groupLetter(index)}`;
 }
@@ -2291,6 +2400,20 @@ interface CrossBracketRow {
   diff: number;
   pointsFor: number;
   name: string;
+  groupName: string;
+}
+
+/** One team in the knockout, in the order the final bracket was seeded. */
+export interface SeededAdvancer {
+  seed: number;
+  teamId: string;
+  name: string;
+  place: number;
+  wins: number;
+  diff: number;
+  pointsFor: number;
+  groupName: string;
+  wildcard: boolean;
 }
 
 function crossBracketRows(state: TournamentState): CrossBracketRow[] {
@@ -2305,49 +2428,82 @@ function crossBracketRows(state: TournamentState): CrossBracketRow[] {
         diff: row.diff,
         pointsFor: row.pointsFor,
         name: row.name,
+        groupName: group.name,
       });
     });
   }
   return ranked;
 }
 
-function advancingTeamIds(state: TournamentState): string[] {
-  const ranked = crossBracketRows(state);
-  const direct = ranked.filter((row) => row.place <= state.advancePerGroup);
-  direct.sort((a, b) => {
-    if (a.place !== b.place) return a.place - b.place;
-    if (b.diff !== a.diff) return b.diff - a.diff;
-    if (b.pointsFor !== a.pointsFor) return b.pointsFor - a.pointsFor;
-    return a.name.localeCompare(b.name);
-  });
-  const ids = direct.map((row) => row.teamId);
-  if (normalizeKnockoutFill(state.knockoutFill) !== "wildcard") return ids;
-  if (ids.length === 0) return ids;
-  const open = nextPowerOfTwo(ids.length) - ids.length;
-  if (open === 0) return ids;
+function compareDirectAdvancers(
+  a: CrossBracketRow,
+  b: CrossBracketRow,
+): number {
+  if (a.place !== b.place) return a.place - b.place;
+  if (b.diff !== a.diff) return b.diff - a.diff;
+  if (b.pointsFor !== a.pointsFor) return b.pointsFor - a.pointsFor;
+  return a.name.localeCompare(b.name);
+}
 
-  const taken = new Set(ids);
-  const wildcards: CrossBracketRow[] = [];
+function compareWildcardAdvancers(
+  a: CrossBracketRow,
+  b: CrossBracketRow,
+): number {
+  if (b.wins !== a.wins) return b.wins - a.wins;
+  if (b.diff !== a.diff) return b.diff - a.diff;
+  if (b.pointsFor !== a.pointsFor) return b.pointsFor - a.pointsFor;
+  return a.name.localeCompare(b.name);
+}
+
+function advancerRows(
+  state: TournamentState,
+): Array<CrossBracketRow & { wildcard: boolean }> {
+  const ranked = crossBracketRows(state);
+  const direct = ranked
+    .filter((row) => row.place <= state.advancePerGroup)
+    .sort(compareDirectAdvancers);
+  const rows = direct.map((row) => ({ ...row, wildcard: false }));
+  if (normalizeKnockoutFill(state.knockoutFill) !== "wildcard") return rows;
+  if (rows.length === 0) return rows;
+  const open = nextPowerOfTwo(rows.length) - rows.length;
+  if (open === 0) return rows;
+
+  const taken = new Set(rows.map((row) => row.teamId));
+  const wildcards: Array<CrossBracketRow & { wildcard: boolean }> = [];
   let place = state.advancePerGroup + 1;
   while (wildcards.length < open) {
     const atPlace = ranked.filter(
       (row) => row.place === place && !taken.has(row.teamId),
     );
     if (atPlace.length === 0) break;
-    atPlace.sort((a, b) => {
-      if (b.wins !== a.wins) return b.wins - a.wins;
-      if (b.diff !== a.diff) return b.diff - a.diff;
-      if (b.pointsFor !== a.pointsFor) return b.pointsFor - a.pointsFor;
-      return a.name.localeCompare(b.name);
-    });
+    atPlace.sort(compareWildcardAdvancers);
     for (const row of atPlace) {
       if (wildcards.length >= open) break;
-      wildcards.push(row);
+      wildcards.push({ ...row, wildcard: true });
       taken.add(row.teamId);
     }
     place += 1;
   }
-  return [...ids, ...wildcards.map((row) => row.teamId)];
+  return [...rows, ...wildcards];
+}
+
+/** Knockout seeds. Place, then point difference, then points scored. */
+export function seededAdvancers(state: TournamentState): SeededAdvancer[] {
+  return advancerRows(state).map((row, index) => ({
+    seed: index + 1,
+    teamId: row.teamId,
+    name: row.name,
+    place: row.place,
+    wins: row.wins,
+    diff: row.diff,
+    pointsFor: row.pointsFor,
+    groupName: row.groupName,
+    wildcard: row.wildcard,
+  }));
+}
+
+function advancingTeamIds(state: TournamentState): string[] {
+  return seededAdvancers(state).map((row) => row.teamId);
 }
 
 /** Teams who reach the final only by filling an open spot. */
@@ -2379,6 +2535,30 @@ function seedPositions(size: number): number[] {
     positions = next;
   }
   return positions;
+}
+
+/** First knockout round. A null opponent is a bye. */
+export function firstRoundSeedMatchups(
+  teamCount: number,
+): Array<{ seed: number; opponentSeed: number | null }> {
+  if (teamCount < 2) return [];
+  const size = nextPowerOfTwo(teamCount);
+  const positions = seedPositions(size);
+  const pairs: Array<{ seed: number; opponentSeed: number | null }> = [];
+  for (let slot = 0; slot < size / 2; slot += 1) {
+    const left = positions[slot * 2] ?? 0;
+    const right = positions[slot * 2 + 1] ?? 0;
+    const leftPlays = left >= 1 && left <= teamCount;
+    const rightPlays = right >= 1 && right <= teamCount;
+    if (leftPlays && rightPlays) {
+      pairs.push({ seed: left, opponentSeed: right });
+    } else if (leftPlays) {
+      pairs.push({ seed: left, opponentSeed: null });
+    } else if (rightPlays) {
+      pairs.push({ seed: right, opponentSeed: null });
+    }
+  }
+  return pairs;
 }
 
 function syncBracket(state: TournamentState): TournamentState {
