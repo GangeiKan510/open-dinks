@@ -4,6 +4,7 @@ import { QrCode } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SessionQr } from "@/components/session/session-qr";
 import { DrawGuide } from "@/components/tournament/draw-guide";
+import { TeamProfileDialog } from "@/components/tournament/team-profile";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -609,6 +610,7 @@ function GroupCard({
   state: TournamentState;
   groupId: string;
 }) {
+  const [profileId, setProfileId] = useState<string | null>(null);
   const group = state.groups.find((item) => item.id === groupId);
   if (!group) return null;
   const rows = groupStandings(state, groupId);
@@ -654,7 +656,13 @@ function GroupCard({
                     proceeds && "font-medium text-[var(--highlight)]",
                   )}
                 >
-                  {row.rank}. {row.name}
+                  <button
+                    type="button"
+                    className="rounded-sm text-left underline decoration-white/30 underline-offset-4 hover:decoration-[var(--highlight)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--highlight)]"
+                    onClick={() => setProfileId(row.teamId)}
+                  >
+                    {row.rank}. {row.name}
+                  </button>
                   {wildcards.has(row.teamId) ? (
                     <span className="ml-2 text-xs uppercase tracking-[0.12em] text-[var(--highlight)]/80">
                       Wild card
@@ -678,6 +686,13 @@ function GroupCard({
           })}
         </tbody>
       </table>
+      <TeamProfileDialog
+        state={state}
+        teamId={profileId}
+        onOpenChange={(open) => {
+          if (!open) setProfileId(null);
+        }}
+      />
     </section>
   );
 }
