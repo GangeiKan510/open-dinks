@@ -33,7 +33,7 @@ import {
 } from "@/engine/tournament";
 import { PRODUCT_NAME } from "@/lib/facility";
 import { scoreboardQrDownloadName } from "@/lib/scoreboard-qr";
-import { createClient } from "@/lib/supabase/client";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { tournamentEventFromDocument } from "@/lib/tournament-document";
 import { cn } from "@/lib/utils";
 
@@ -50,10 +50,12 @@ export function TournamentBoard({
 }) {
   const [event, setEvent] = useState(initialEvent);
   const [pickedId, setPickedId] = useState<string | null>(null);
+  const [courtCategoryId, setCourtCategoryId] = useState<string | null>(null);
   const [showScoreboardQr, setShowScoreboardQr] = useState(false);
   const [scoreboardUrl, setScoreboardUrl] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isSupabaseConfigured()) return;
     const supabase = createClient();
     const channel = supabase
       .channel(`tournament-board:${tournamentId}`)
@@ -87,7 +89,25 @@ export function TournamentBoard({
       .filter((match) => match.stage === stage && match.courtNumber != null)
       .map((match) => ({ category, match }));
   });
-  const upNext = upcomingMatches(event);
+  const courtFilter = playing.some(
+    (category) => category.id === courtCategoryId,
+  )
+    ? courtCategoryId
+    : null;
+  const visibleOnCourt =
+    courtFilter == null
+      ? onCourt
+      : onCourt.filter((slot) => slot.category.id === courtFilter);
+  const upNext = upcomingMatches(
+    courtFilter == null
+      ? event
+      : {
+          ...event,
+          categories: event.categories.filter(
+            (category) => category.id === courtFilter,
+          ),
+        },
+  );
   const reported = playing.reduce(
     (sum, category) => {
       const stage = category.phase === "bracket" ? "bracket" : "groups";
@@ -189,14 +209,21 @@ export function TournamentBoard({
         ) : (
           <>
             <section className="space-y-4">
+              {playing.length > 1 ? (
+                <CategoryCourtFilter
+                  categories={playing}
+                  selectedId={courtFilter}
+                  onSelect={setCourtCategoryId}
+                />
+              ) : null}
               <h2 className="text-sm font-medium uppercase tracking-[0.2em] text-[var(--highlight)]">
                 On court
               </h2>
-              {onCourt.length === 0 ? (
+              {visibleOnCourt.length === 0 ? (
                 <p className="text-white/60">No matches on court.</p>
               ) : (
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                  {onCourt
+                  {visibleOnCourt
                     .slice()
                     .sort(
                       (a, b) =>
@@ -476,6 +503,84 @@ function ClubWins({
         </tbody>
       </table>
     </section>
+  );
+}
+
+function CategoryCourtFilter({
+  categories,
+  selectedId,
+  onSelect,
+}: {
+  categories: TournamentState[];
+  selectedId: string | null;
+  onSelect: (categoryId: string | null) => void;
+}) {
+  const labels = categories.map((category) => displayDivision(category));
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Filter courts by category"
+      className="flex gap-2 overflow-x-auto"
+    >
+      <CourtFilterOption
+        label="All courts"
+        checked={selectedId == null}
+        onSelect={() => onSelect(null)}
+      />
+      {categories.map((category) => {
+        const name = displayDivision(category);
+        const shared = labels.filter((label) => label === name).length > 1;
+        const label = shared ? `${name} · ${courtSpan(category)}` : name;
+        return (
+          <CourtFilterOption
+            key={category.id}
+            label={label}
+            checked={selectedId === category.id}
+            onSelect={() => onSelect(category.id)}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+function courtSpan(category: TournamentState): string {
+  const courts =
+    category.courtNumbers.length === 0
+      ? Array.from({ length: category.courtCount }, (_, index) => index + 1)
+      : category.courtNumbers;
+  const first = courts[0];
+  const last = courts[courts.length - 1];
+  if (first == null || last == null) return "No courts";
+  if (first === last) return `Court ${first}`;
+  const consecutive = courts.every((court, index) => court === first + index);
+  if (consecutive) return `Courts ${first}–${last}`;
+  return `Courts ${courts.join(", ")}`;
+}
+
+function CourtFilterOption({
+  label,
+  checked,
+  onSelect,
+}: {
+  label: string;
+  checked: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={checked}
+      onClick={onSelect}
+      className={
+        checked
+          ? "shrink-0 rounded-full bg-[var(--highlight)] px-3 py-1.5 text-sm font-medium whitespace-nowrap text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--highlight)]"
+          : "shrink-0 rounded-full border border-white/15 px-3 py-1.5 text-sm whitespace-nowrap text-white/70 hover:border-white/30 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--highlight)]"
+      }
+    >
+      {label}
+    </button>
   );
 }
 
