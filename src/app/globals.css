@@ -40,11 +40,11 @@
   --accent-fg-soft: #ddd6fe;
   --ink: #070910;
   --paper: #f5f7fb;
-  --highlight: #c4b5fd;
-  --hero-glow: rgba(124, 92, 255, 0.2);
-  --wash: rgba(56, 96, 196, 0.16);
-  --wash-strong: rgba(168, 120, 255, 0.18);
-  --board-glow: rgba(124, 92, 255, 0.45);
+  --highlight: #ee9bff;
+  --hero-glow: rgba(180, 80, 255, 0.28);
+  --wash: rgba(120, 40, 200, 0.2);
+  --wash-strong: rgba(220, 130, 255, 0.26);
+  --board-glow: rgba(210, 90, 255, 0.55);
   --page-top: #070910;
   --page-bottom: #05070d;
 }
@@ -64,11 +64,11 @@
   --accent-fg-soft: #d6e4ff;
   --ink: #070910;
   --paper: #f5f7fb;
-  --highlight: #9ec1ff;
-  --hero-glow: rgba(80, 130, 230, 0.32);
-  --wash: rgba(40, 80, 180, 0.26);
-  --wash-strong: rgba(120, 160, 255, 0.3);
-  --board-glow: rgba(80, 130, 230, 0.48);
+  --highlight: #5ef6ff;
+  --hero-glow: rgba(40, 190, 220, 0.32);
+  --wash: rgba(20, 140, 170, 0.24);
+  --wash-strong: rgba(80, 230, 245, 0.28);
+  --board-glow: rgba(50, 220, 240, 0.55);
   --page-top: #070910;
   --page-bottom: #05070d;
 }
@@ -88,11 +88,11 @@
   --accent-fg-soft: #ffd6d6;
   --ink: #070910;
   --paper: #f5f7fb;
-  --highlight: #ffb4b4;
-  --hero-glow: rgba(200, 70, 70, 0.28);
-  --wash: rgba(140, 40, 40, 0.22);
-  --wash-strong: rgba(255, 140, 140, 0.24);
-  --board-glow: rgba(200, 70, 70, 0.42);
+  --highlight: #ff7b7b;
+  --hero-glow: rgba(220, 50, 60, 0.3);
+  --wash: rgba(150, 30, 40, 0.22);
+  --wash-strong: rgba(255, 100, 110, 0.26);
+  --board-glow: rgba(255, 70, 80, 0.55);
   --page-top: #070910;
   --page-bottom: #05070d;
 }
@@ -112,11 +112,11 @@
   --accent-fg-soft: #f4f4f4;
   --ink: #090909;
   --paper: #f6f6f6;
-  --highlight: #e5e5e5;
-  --hero-glow: rgba(255, 255, 255, 0.08);
-  --wash: rgba(255, 255, 255, 0.04);
-  --wash-strong: rgba(255, 255, 255, 0.08);
-  --board-glow: rgba(255, 255, 255, 0.12);
+  --highlight: #f4f4f4;
+  --hero-glow: rgba(255, 255, 255, 0.16);
+  --wash: rgba(255, 255, 255, 0.06);
+  --wash-strong: rgba(255, 255, 255, 0.14);
+  --board-glow: rgba(255, 255, 255, 0.42);
   --page-top: #090909;
   --page-bottom: #050505;
 }
