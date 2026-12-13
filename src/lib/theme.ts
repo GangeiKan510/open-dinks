@@ -13,10 +13,10 @@ export const THEME_OPTIONS: ReadonlyArray<{
   label: string;
   swatch: string;
 }> = [
-  { id: "court", label: "Court", swatch: "#8b7cff" },
-  { id: "blue", label: "Blue", swatch: "#4f7dff" },
-  { id: "green", label: "Green", swatch: "#2f9e5b" },
-  { id: "red", label: "Red", swatch: "#e25555" },
+  { id: "court", label: "Court", swatch: "#ee9bff" },
+  { id: "blue", label: "Blue", swatch: "#5ef6ff" },
+  { id: "green", label: "Green", swatch: "#b7f255" },
+  { id: "red", label: "Red", swatch: "#ff7b7b" },
   { id: "mono", label: "Mono", swatch: "#f4f4f4" },
 ];
 
