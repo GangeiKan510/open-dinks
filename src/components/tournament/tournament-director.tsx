@@ -10,6 +10,8 @@ import {
 } from "react";
 import {
   Check,
+  Copy,
+  Info,
   LayoutDashboard,
   Monitor,
   Plus,
@@ -25,6 +27,8 @@ import {
   addSponsor,
   addSampleTeams,
   addTeam,
+  addTeamsFromText,
+  describeAddedTeams,
   assignTeamBracket,
   assignTeamClub,
   autoAssignBrackets,
@@ -614,7 +618,9 @@ function TournamentPanels({
           bracketsOpen={bracketsOpen}
           bracketNotice={bracketNotice}
           clubs={event.clubs}
+          error={error}
           run={run}
+          onClearError={onClearError}
           onAddClub={(name) => runEvent(() => addClub(event, name))}
           onRemoveClub={(name) => runEvent(() => removeClub(event, name))}
         />
@@ -1785,12 +1791,222 @@ function CategoryCourts({
   );
 }
 
+function teamListAiPrompt(singles: boolean): string {
+  const nameRules = [
+    "Write each player as one first name, then the last name. Given name first, family name second, so it fits on a court screen.",
+    "- One given name only. Drop middle names and initials (B., V., O.)",
+    '- If the source is "LAST, FIRST M.", flip it to "First Last"',
+    "- A period after a letter means an initial, not a name. Skip it",
+    "- Keep a compound family name together: De Leon, Dela Cruz, Del Rosario",
+    "- Title case. No ALL CAPS, numbering, bullets, or pair labels",
+  ];
+  if (singles) {
+    return [
+      "Format these pickleball singles players for a scoreboard.",
+      "",
+      ...nameRules,
+      "- One player per line",
+      "",
+      "Example:",
+      "SANTOS, MARCO L.",
+      "DE LEON, JUAN MIGUEL V.",
+      "",
+      "Marco Santos",
+      "Juan De Leon",
+      "",
+      "Players:",
+    ].join("\n");
+  }
+  return [
+    "Format these pickleball doubles teams for a scoreboard.",
+    "",
+    ...nameRules,
+    "- One team per line",
+    '- Two players separated by " / "',
+    "- Drop a line that has only one name",
+    "",
+    "Example:",
+    "SANTOS, MARCO L. & REYES, LIZA P.",
+    "RAMOS, MC. ELENA R. & FLORES, CLYDE",
+    "DELA CRUZ, ANNA MARIE, SANTOS & DE LEON, JUAN MIGUEL V.",
+    "MIA JOY D. NAVARRO & REYES, BEN CARLO M.",
+    "",
+    "Marco Santos / Liza Reyes",
+    "Elena Ramos / Clyde Flores",
+    "Anna Dela Cruz / Juan De Leon",
+    "Mia Navarro / Ben Reyes",
+    "",
+    "Teams:",
+  ].join("\n");
+}
+
+function TeamListForm({
+  state,
+  error,
+  run,
+  onClearError,
+}: {
+  state: TournamentState;
+  error: string | null;
+  run: (action: () => TournamentState) => boolean;
+  onClearError: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState<string | null>(null);
+  const [teamList, setTeamList] = useState("");
+  const [teamListNote, setTeamListNote] = useState<string | null>(null);
+  const singles = state.format === "singles";
+  const prompt = teamListAiPrompt(singles);
+  const promptCopied = copiedPrompt === prompt;
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="secondary"
+        onClick={() => {
+          onClearError();
+          setOpen(true);
+        }}
+      >
+        Paste a list
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setPromptOpen(false);
+        }}
+      >
+        <DialogContent
+          className="max-w-xl"
+          onOpenAutoFocus={(focusEvent) => {
+            focusEvent.preventDefault();
+            document.getElementById("team-list")?.focus();
+          }}
+        >
+          <DialogHeader>
+            <div className="flex items-center gap-1">
+              <DialogTitle>Paste a list</DialogTitle>
+              <button
+                type="button"
+                className="rounded-md p-1 text-[var(--muted)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                aria-label="Show a prompt you can give an AI"
+                aria-expanded={promptOpen}
+                aria-controls="team-list-prompt"
+                onClick={() => {
+                  setPromptOpen((shown) => !shown);
+                  setCopiedPrompt(null);
+                }}
+              >
+                <Info className="h-4 w-4" aria-hidden />
+              </button>
+            </div>
+            <DialogDescription>
+              {singles
+                ? "One player per line. First name, then last name."
+                : "One team per line. First name, then last name. Separate the two players with / ."}
+            </DialogDescription>
+          </DialogHeader>
+          {promptOpen ? (
+            <div id="team-list-prompt" className="space-y-2">
+              <p className="text-sm text-[var(--muted)]">
+                Copy this into your AI, add your names under the last line, then
+                paste the answer here.
+              </p>
+              <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border border-[var(--border)] bg-[var(--surface-2)] p-3 font-mono text-xs leading-relaxed text-[var(--foreground)]">
+                {prompt}
+              </pre>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  void navigator.clipboard.writeText(prompt).then(
+                    () => setCopiedPrompt(prompt),
+                    () => setCopiedPrompt(null),
+                  );
+                }}
+              >
+                {promptCopied ? (
+                  <Check className="h-4 w-4" aria-hidden />
+                ) : (
+                  <Copy className="h-4 w-4" aria-hidden />
+                )}
+                {promptCopied ? "Copied" : "Copy prompt"}
+              </Button>
+            </div>
+          ) : null}
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              let note: string | null = null;
+              const added = run(() => {
+                const result = addTeamsFromText(state, teamList);
+                note = describeAddedTeams(result, state.format);
+                return result.state;
+              });
+              if (!added) return;
+              setTeamList("");
+              setTeamListNote(note);
+              if (!note) setOpen(false);
+            }}
+          >
+            <textarea
+              id="team-list"
+              rows={8}
+              value={teamList}
+              placeholder={
+                singles
+                  ? "Marco Santos\nLiza Reyes"
+                  : "Marco Santos / Liza Reyes\nAnna Dela Cruz / Juan De Leon"
+              }
+              onChange={(event) => {
+                setTeamList(event.target.value);
+                setTeamListNote(null);
+              }}
+              className="flex min-h-40 w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--foreground)] placeholder:text-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            />
+            {error ? (
+              <p
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+                role="alert"
+              >
+                {error}
+              </p>
+            ) : null}
+            {teamListNote ? (
+              <p role="status" className="text-sm text-[var(--foreground)]">
+                {teamListNote}
+              </p>
+            ) : null}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit">Add list</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 function SetupForm({
   state,
   bracketsOpen,
   bracketNotice,
   clubs,
+  error,
   run,
+  onClearError,
   onAddClub,
   onRemoveClub,
 }: {
@@ -1798,7 +2014,9 @@ function SetupForm({
   bracketsOpen: boolean;
   bracketNotice: string;
   clubs: string[];
+  error: string | null;
   run: (action: () => TournamentState) => boolean;
+  onClearError: () => void;
   onAddClub: (name: string) => boolean;
   onRemoveClub: (name: string) => boolean;
 }) {
@@ -2063,6 +2281,13 @@ function SetupForm({
           )}
           <Button type="submit">{singles ? "Add player" : "Add team"}</Button>
         </form>
+        <TeamListForm
+          key={state.id}
+          state={state}
+          error={error}
+          run={run}
+          onClearError={onClearError}
+        />
         <form
           className="flex flex-wrap items-end gap-2"
           onSubmit={(submit) => {
