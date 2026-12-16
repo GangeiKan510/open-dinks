@@ -550,6 +550,196 @@ export function addTeam(
   };
 }
 
+export type TeamListRejection = {
+  line: string;
+  reason: "pair" | "full";
+};
+
+/** How many pasted lines became teams, and which lines were left out. */
+export type AddedTeams = {
+  state: TournamentState;
+  added: number;
+  skipped: number;
+  rejected: TeamListRejection[];
+};
+
+/**
+ * Adds every pasted line that is a new team. One bad line does not drop the
+ * rest. Throws when nothing was added.
+ */
+export function addTeamsFromText(
+  state: TournamentState,
+  text: string,
+): AddedTeams {
+  assertSetup(state);
+  const lines = text.split(/\r?\n/);
+  let next = state;
+  let added = 0;
+  let skipped = 0;
+  const rejected: TeamListRejection[] = [];
+  let sawLine = false;
+
+  for (const raw of lines) {
+    const line = stripListMarker(raw.trim());
+    if (!line) continue;
+    sawLine = true;
+    const parsed = parseTeamLine(line, state.format);
+    if (parsed.kind === "header") continue;
+    if (parsed.kind === "pair") {
+      rejected.push({ line, reason: "pair" });
+      continue;
+    }
+    if (next.teams.length >= MAX_TEAMS) {
+      rejected.push({ line, reason: "full" });
+      continue;
+    }
+    try {
+      next =
+        parsed.players.length === 1
+          ? addTeam(next, parsed.players[0])
+          : addTeam(next, parsed.players[0], parsed.players[1]);
+      added += 1;
+    } catch (caught) {
+      if (
+        caught instanceof TournamentError &&
+        /already in the draw/i.test(caught.message)
+      ) {
+        skipped += 1;
+        continue;
+      }
+      if (
+        caught instanceof TournamentError &&
+        /64 teams/i.test(caught.message)
+      ) {
+        rejected.push({ line, reason: "full" });
+        continue;
+      }
+      throw caught;
+    }
+  }
+
+  if (added === 0) {
+    throw new TournamentError(
+      nothingAddedMessage(state.format, sawLine, skipped, rejected),
+    );
+  }
+  return { state: next, added, skipped, rejected };
+}
+
+/** Shown when a paste added some teams and left others out. */
+export function describeAddedTeams(
+  result: Pick<AddedTeams, "added" | "skipped" | "rejected">,
+  format: TournamentFormat,
+): string | null {
+  if (result.skipped === 0 && result.rejected.length === 0) return null;
+  const noun =
+    result.added === 1
+      ? format === "singles"
+        ? "player"
+        : "team"
+      : format === "singles"
+        ? "players"
+        : "teams";
+  const parts = [`Added ${result.added} ${noun}`];
+  if (result.skipped > 0) {
+    parts.push(
+      result.skipped === 1
+        ? "1 was already in this category"
+        : `${result.skipped} were already in this category`,
+    );
+  }
+  const needsPair = result.rejected.filter((item) => item.reason === "pair");
+  if (needsPair.length > 0) {
+    const sample = needsPair[0]?.line ?? "";
+    parts.push(
+      needsPair.length === 1
+        ? `1 line needs two names (${sample})`
+        : `${needsPair.length} lines need two names (${sample})`,
+    );
+  }
+  if (result.rejected.some((item) => item.reason === "full")) {
+    parts.push("Stopped at 64 teams");
+  }
+  return `${parts.join(". ")}.`;
+}
+
+const TEAM_LIST_HEADER = /^(player|player\s*[12]|name|team|partner|p1|p2)$/i;
+
+function stripListMarker(line: string): string {
+  return line.replace(/^\d+[.)]\s+/, "");
+}
+
+function nothingAddedMessage(
+  format: TournamentFormat,
+  sawLine: boolean,
+  skipped: number,
+  rejected: TeamListRejection[],
+): string {
+  if (!sawLine || (skipped === 0 && rejected.length === 0)) {
+    return format === "singles"
+      ? "Paste one player per line."
+      : "Paste one team per line.";
+  }
+  if (skipped > 0 && rejected.length === 0) {
+    return format === "singles"
+      ? "Those players are already in this category."
+      : "Those teams are already in this category.";
+  }
+  if (rejected.some((item) => item.reason === "full") && skipped === 0) {
+    return "This draw already has 64 teams.";
+  }
+  return format === "singles"
+    ? "Paste one player per line."
+    : "Each line needs two names, like Smith / Crozier.";
+}
+
+type ParsedTeamLine =
+  | { kind: "header" }
+  | { kind: "pair" }
+  | { kind: "team"; players: [string] | [string, string] };
+
+function parseTeamLine(line: string, format: TournamentFormat): ParsedTeamLine {
+  if (format === "singles") {
+    if (TEAM_LIST_HEADER.test(line)) return { kind: "header" };
+    return { kind: "team", players: [line] };
+  }
+  const split = splitDoublesLine(line);
+  if (!split) {
+    if (TEAM_LIST_HEADER.test(line)) return { kind: "header" };
+    return { kind: "pair" };
+  }
+  if (split.every((cell) => TEAM_LIST_HEADER.test(cell))) {
+    return { kind: "header" };
+  }
+  return { kind: "team", players: split };
+}
+
+function splitDoublesLine(line: string): [string, string] | null {
+  if (line.includes("\t")) {
+    return pairFrom(line.split("\t"), true);
+  }
+  if (line.includes("/")) return pairFrom(line.split("/"), false);
+  if (line.includes("|")) return pairFrom(line.split("|"), false);
+  if (line.includes(" & ")) return pairFrom(line.split(" & "), false);
+  const dashed = line.split(/\s[-–—]\s/);
+  if (dashed.length > 1) return pairFrom(dashed, false);
+  if (line.includes(",")) return pairFrom(line.split(","), false);
+  return null;
+}
+
+function pairFrom(
+  parts: string[],
+  allowExtra: boolean,
+): [string, string] | null {
+  const cells = parts.map((part) => part.trim()).filter(Boolean);
+  if (cells.length < 2) return null;
+  if (!allowExtra && cells.length > 2) return null;
+  const first = cells[0];
+  const second = cells[1];
+  if (!first || !second) return null;
+  return [first, second];
+}
+
 export function assignTeamBracket(
   state: TournamentState,
   teamId: string,

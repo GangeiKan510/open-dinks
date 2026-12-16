@@ -7,6 +7,8 @@ import {
   addClub,
   addSponsor,
   addTeam,
+  addTeamsFromText,
+  describeAddedTeams,
   renameTeam,
   assignCourts,
   assignTeamBracket,
@@ -179,6 +181,71 @@ describe("tournament pools", () => {
     expect(() => generateGroups(state)).toThrow(TournamentError);
     expect(() => addTeam(state, " ", "Bea")).toThrow(/both player names/i);
     expect(() => addTeam(state, "ada", "bea")).toThrow(/already in the draw/i);
+  });
+
+  it("adds a pasted doubles list and skips a duplicate", () => {
+    const state = addTeam(createTournament(), "Ada", "Bea");
+    const result = addTeamsFromText(
+      state,
+      [
+        "Player 1 / Player 2",
+        "1. Cy / Dee",
+        "Eve\tFay",
+        "Gus, Hal",
+        "Ida & Joy",
+        "Ada / Bea",
+        "Kit",
+      ].join("\n"),
+    );
+
+    expect(result.added).toBe(4);
+    expect(result.skipped).toBe(1);
+    expect(result.state.teams.map((team) => team.name)).toEqual([
+      "Ada / Bea",
+      "Cy / Dee",
+      "Eve / Fay",
+      "Gus / Hal",
+      "Ida / Joy",
+    ]);
+    expect(result.rejected).toEqual([{ line: "Kit", reason: "pair" }]);
+    expect(describeAddedTeams(result, "doubles")).toBe(
+      "Added 4 teams. 1 was already in this category. 1 line needs two names (Kit).",
+    );
+  });
+
+  it("adds a pasted singles list and rejects an empty paste", () => {
+    const result = addTeamsFromText(
+      createTournament({ format: "singles" }),
+      "Ada\n\nBea\nPlayer",
+    );
+    expect(result.state.teams.map((team) => team.name)).toEqual(["Ada", "Bea"]);
+    expect(describeAddedTeams(result, "singles")).toBeNull();
+    expect(() => addTeamsFromText(result.state, "ada\nbea")).toThrow(
+      /already in this category/i,
+    );
+    expect(() => addTeamsFromText(createTournament(), "   \n")).toThrow(
+      /one team per line/i,
+    );
+    expect(() => addTeamsFromText(createTournament(), "Kit")).toThrow(
+      /two names/i,
+    );
+    expect(() =>
+      addTeamsFromText(createTournament(), "Player 1 / Player 2"),
+    ).toThrow(/one team per line/i);
+  });
+
+  it("keeps a hyphenated first name and stops once the draw is full", () => {
+    let state = createTournament();
+    for (let index = 0; index < 63; index += 1) {
+      state = addTeam(state, `A${index}`, `B${index}`);
+    }
+    const result = addTeamsFromText(state, "Anne-Marie / Bea\nCy / Dee");
+    expect(result.added).toBe(1);
+    expect(result.state.teams.at(-1)?.name).toBe("Anne-Marie / Bea");
+    expect(result.rejected).toEqual([{ line: "Cy / Dee", reason: "full" }]);
+    expect(describeAddedTeams(result, "doubles")).toBe(
+      "Added 1 team. Stopped at 64 teams.",
+    );
   });
 
   it("renames a team after the round-robin draw is built", () => {
