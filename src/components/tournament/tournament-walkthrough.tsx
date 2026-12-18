@@ -55,7 +55,7 @@ const STEPS: {
     id: "umpire",
     desk: "umpire",
     title: "Umpire phones",
-    body: "Have each umpire scan this QR. That phone enters the score for one court, and only one phone can call a court. They type their name at the start of each game. Finished games are counted here for pay.",
+    body: "Have each umpire scan this QR. That phone enters the score for one court, and only one phone can call a court. They type their name at the start of each game. Finished games are counted here.",
   },
   {
     id: "sponsors",
