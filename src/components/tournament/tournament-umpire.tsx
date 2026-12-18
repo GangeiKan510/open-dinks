@@ -8,8 +8,10 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
+  cleanUmpireName,
   commitCategory,
   displayDivision,
+  gameCallerName,
   matchClaimHeldByOther,
   pointsToWin,
   teamName,
@@ -18,8 +20,10 @@ import {
   umpireClaimMatch,
   umpireFinishGame,
   umpirePoint,
+  umpireRoster,
   umpireReleaseMatch,
   umpireSetFirstServer,
+  umpireSetGameUmpire,
   umpireSetServer,
   umpireSideout,
   umpireTouchClaim,
@@ -30,6 +34,8 @@ import {
   type TournamentState,
 } from "@/engine/tournament";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { saveUmpirePatches } from "@/lib/tournament-client";
 import { tournamentEventFromDocument } from "@/lib/tournament-document";
@@ -49,6 +55,7 @@ type CourtAssignment = {
 };
 
 const UMPIRE_ID_KEY = "opendinks.umpire-id";
+const UMPIRE_NAME_KEY = "opendinks.umpire-name";
 const CLAIM_HEARTBEAT_MS = 15_000;
 /** Coalesce rally ticks; game finish / claim / sideout still flush immediately. */
 const UMPIRE_LIVE_SAVE_DEBOUNCE_MS = 600;
@@ -73,6 +80,22 @@ function clientUmpireId(): string {
 
 function subscribeUmpireId() {
   return () => {};
+}
+
+function readSavedUmpireName(): string {
+  try {
+    return sessionStorage.getItem(UMPIRE_NAME_KEY)?.trim() ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function rememberUmpireName(name: string) {
+  try {
+    sessionStorage.setItem(UMPIRE_NAME_KEY, name);
+  } catch {
+    // Private mode can block storage. The game still stores the name.
+  }
 }
 
 export function TournamentUmpire({
@@ -378,7 +401,37 @@ export function TournamentUmpire({
             {error}
           </p>
         ) : null}
-        {showing ? (
+        {showing && !gameCallerName(showing.match, umpireId) ? (
+          <UmpireNamePrompt
+            eventName={event.name.trim() || "Club tournament"}
+            category={showing.category}
+            match={showing.match}
+            knownNames={umpireRoster(event)}
+            canSwitch={assignments.length > 1}
+            onSwitch={() => {
+              apply(showing.category.id, showing.match.id, (category) =>
+                umpireReleaseMatch(category, showing.match.id, umpireId),
+              );
+              setCourt(null);
+            }}
+            onStart={(name) => {
+              const saved = apply(
+                showing.category.id,
+                showing.match.id,
+                (category) =>
+                  umpireSetGameUmpire(
+                    category,
+                    showing.match.id,
+                    name,
+                    umpireId,
+                    Date.now(),
+                  ),
+              );
+              if (saved) rememberUmpireName(name);
+              return saved;
+            }}
+          />
+        ) : showing ? (
           <UmpireMatch
             key={`${showing.category.id}:${showing.match.id}:${showing.match.live?.gameIndex ?? 0}:${showing.match.games.length}`}
             eventName={event.name.trim() || "Club tournament"}
@@ -691,6 +744,177 @@ function Waiting({
         </Button>
       ) : null}
     </div>
+  );
+}
+
+const ADD_UMPIRE_NAME = "__add__";
+
+function UmpireNamePrompt({
+  eventName,
+  category,
+  match,
+  knownNames,
+  canSwitch,
+  onSwitch,
+  onStart,
+}: {
+  eventName: string;
+  category: TournamentState;
+  match: TournamentMatch;
+  knownNames: string[];
+  canSwitch: boolean;
+  onSwitch: () => void;
+  onStart: (name: string) => boolean;
+}) {
+  const saved = useSyncExternalStore(
+    () => () => {},
+    readSavedUmpireName,
+    () => "",
+  );
+  const [choice, setChoice] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const gameNumber = match.games.length + 1;
+  const matched = knownNames.find(
+    (name) => name.toLocaleLowerCase() === saved.toLocaleLowerCase(),
+  );
+  const selected =
+    choice ?? (knownNames.length === 0 ? ADD_UMPIRE_NAME : (matched ?? ""));
+  const typed = draft ?? (matched ? "" : saved);
+  const adding = selected === ADD_UMPIRE_NAME;
+
+  return (
+    <form
+      className="flex min-h-0 flex-1 flex-col"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const umpireName = cleanUmpireName(adding ? typed : selected);
+        if (!umpireName) {
+          setLocalError(adding ? "Enter your name." : "Select your name.");
+          return;
+        }
+        setLocalError(null);
+        onStart(umpireName);
+      }}
+    >
+      <header className="mb-6">
+        <p className="text-xs uppercase tracking-[0.22em] text-[var(--highlight)]">
+          {eventName}
+        </p>
+        <h1 className="font-[family-name:var(--font-display)] text-4xl">
+          Court {match.courtNumber}
+        </h1>
+        <p className="mt-1 text-sm text-white/60">
+          {displayDivision(category)} · Game {gameNumber} of{" "}
+          {category.gamesPerMatch}
+        </p>
+      </header>
+      <p className="text-lg">{teamName(category, match.teamAId)}</p>
+      <p className="text-lg text-white/70">
+        {teamName(category, match.teamBId)}
+      </p>
+      <div className="mt-8 space-y-3">
+        {knownNames.length > 0 ? (
+          <div
+            role="radiogroup"
+            aria-labelledby="umpire-name-label"
+            className="space-y-2"
+          >
+            <p id="umpire-name-label" className="text-sm text-white/60">
+              Your name
+            </p>
+            <div className="max-h-[min(18rem,42dvh)] space-y-2 overflow-y-auto">
+              {knownNames.map((name) => {
+                const pressed = selected === name;
+                return (
+                  <button
+                    key={name.toLocaleLowerCase()}
+                    type="button"
+                    role="radio"
+                    aria-checked={pressed}
+                    className={cn(
+                      "flex h-14 w-full items-center rounded-2xl border px-4 text-left text-lg transition-colors duration-150",
+                      pressed
+                        ? "border-[var(--highlight)] bg-white/10 text-[var(--paper)]"
+                        : "border-white/10 bg-white/5 text-[var(--paper)]",
+                    )}
+                    onClick={() => {
+                      setChoice(name);
+                      if (localError) setLocalError(null);
+                    }}
+                  >
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={adding}
+              className={cn(
+                "flex h-14 w-full items-center rounded-2xl border px-4 text-left text-lg transition-colors duration-150",
+                adding
+                  ? "border-[var(--highlight)] bg-white/10 text-[var(--paper)]"
+                  : "border-white/10 bg-white/5 text-white/70",
+              )}
+              onClick={() => {
+                setChoice(ADD_UMPIRE_NAME);
+                if (localError) setLocalError(null);
+              }}
+            >
+              Add a name
+            </button>
+          </div>
+        ) : null}
+        {adding ? (
+          <div className="space-y-2 motion-safe:animate-[rise_180ms_ease-out]">
+            <Label htmlFor="umpire-name" className="text-[var(--paper)]">
+              {knownNames.length > 0 ? "New name" : "Your name"}
+            </Label>
+            <Input
+              id="umpire-name"
+              name="umpire-name"
+              autoComplete="name"
+              autoFocus
+              maxLength={60}
+              value={typed}
+              placeholder="Name for this game"
+              className="h-14 border-white/20 bg-white/5 text-lg text-[var(--paper)] placeholder:text-white/40"
+              onChange={(event) => {
+                setDraft(event.target.value);
+                if (localError) setLocalError(null);
+              }}
+            />
+          </div>
+        ) : null}
+        <p className="text-sm text-white/60">
+          {knownNames.length > 0
+            ? "Pick your name, or add it if this is your first game."
+            : "You are paid per game. Enter your name each time a game starts."}
+        </p>
+        {localError ? (
+          <p className="text-sm text-red-200" role="alert">
+            {localError}
+          </p>
+        ) : null}
+      </div>
+      <div className="mt-auto space-y-3 pt-6">
+        <Button type="submit" className="h-14 w-full text-lg">
+          Start game
+        </Button>
+        {canSwitch ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-12 w-full border-white/20 text-[var(--paper)]"
+            onClick={onSwitch}
+          >
+            Other courts
+          </Button>
+        ) : null}
+      </div>
+    </form>
   );
 }
 

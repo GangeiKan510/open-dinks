@@ -6,6 +6,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
 } from "react";
 import {
@@ -15,7 +16,6 @@ import {
   LayoutDashboard,
   Monitor,
   Plus,
-  QrCode,
   Trash2,
   TriangleAlert,
   Trophy,
@@ -57,6 +57,7 @@ import {
   SPONSOR_TIER_LABELS,
   SPONSOR_TIERS,
   reportMatchScore,
+  withUmpireNames,
   seededAdvancers,
   selectCategory,
   setCategoryCourts,
@@ -83,6 +84,7 @@ import { TournamentGuide } from "@/components/tournament/tournament-walkthrough"
 import { SessionQr } from "@/components/session/session-qr";
 import { SeedOrder } from "@/components/tournament/seed-order";
 import { StandingsTable } from "@/components/tournament/standings-table";
+import { UmpirePaySheet } from "@/components/tournament/umpire-pay-sheet";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -161,9 +163,9 @@ export function TournamentDirector({
   const [picked, setPicked] = useState<LiveView | null>(null);
   const [filter, setFilter] = useState<MatchFilter>("unreported");
   const [undoOpen, setUndoOpen] = useState(false);
-  const [showUmpire, setShowUmpire] = useState(false);
-  const [umpireUrl, setUmpireUrl] = useState<string | null>(null);
-  const [desk, setDesk] = useState<"tournament" | "sponsors">("tournament");
+  const [desk, setDesk] = useState<"tournament" | "umpire" | "sponsors">(
+    "tournament",
+  );
   const view = resolveLiveView(state.phase, picked);
 
   const adopt = useCallback((next: TournamentEvent, updatedAt: string) => {
@@ -330,7 +332,9 @@ export function TournamentDirector({
   }
 
   function report(matchId: string, games: GameScore[]) {
-    run(() => reportMatchScore(state, matchId, games));
+    const prior =
+      state.matches.find((match) => match.id === matchId)?.games ?? [];
+    run(() => reportMatchScore(state, matchId, withUmpireNames(prior, games)));
   }
 
   function clear(matchId: string) {
@@ -366,8 +370,8 @@ export function TournamentDirector({
               : ` · ${event.courtCount} courts`}
           </p>
           <p className="max-w-xl text-sm text-[var(--muted)]">
-            Scores save to your account. The scoreboard link is view-only. Give
-            each umpire the QR code.
+            Scores save to your account. The scoreboard link is view-only. The
+            Umpire tab has the phone QR.
           </p>
           {bracketDates ? (
             <p className="text-sm font-medium text-amber-100">
@@ -386,26 +390,6 @@ export function TournamentDirector({
               Scoreboard
             </Link>
           </Button>
-          {umpireToken ? (
-            <Button
-              type="button"
-              variant="outline"
-              aria-expanded={showUmpire}
-              onClick={() => {
-                setUmpireUrl(
-                  `${window.location.origin}/tournament/umpire/${umpireToken}`,
-                );
-                setShowUmpire((open) => !open);
-              }}
-            >
-              <QrCode className="h-4 w-4" aria-hidden />
-              Umpire QR
-            </Button>
-          ) : (
-            <p className="max-w-xs self-center text-sm text-[var(--muted)]">
-              Apply the latest database migration to turn on the umpire QR.
-            </p>
-          )}
           <Button variant="outline" asChild>
             <Link href="/dashboard">
               <LayoutDashboard className="h-4 w-4" aria-hidden />
@@ -414,31 +398,6 @@ export function TournamentDirector({
           </Button>
         </div>
       </header>
-
-      {showUmpire && umpireUrl ? (
-        <section className="flex flex-wrap items-center gap-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-          <SessionQr url={umpireUrl} alt="Umpire QR code" />
-          <div className="max-w-md space-y-2">
-            <h2 className="font-[family-name:var(--font-display)] text-2xl">
-              Umpire phone
-            </h2>
-            <p className="text-sm text-[var(--muted)]">
-              Have the umpire scan this. That phone can enter the score for the
-              court it is calling. Anyone with the scoreboard link can only
-              watch.
-            </p>
-            <p
-              className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-100"
-              role="note"
-            >
-              <span className="font-medium">Important.</span> Only one umpire
-              phone can call a court. To switch umpires, that phone has to leave
-              the court it is calling before the next umpire can take over.
-            </p>
-            <p className="break-all text-xs text-[var(--muted)]">{umpireUrl}</p>
-          </div>
-        </section>
-      ) : null}
 
       {error ? (
         <p
@@ -466,6 +425,14 @@ export function TournamentDirector({
           </Button>
           <Button
             type="button"
+            variant={desk === "umpire" ? "default" : "outline"}
+            aria-pressed={desk === "umpire"}
+            onClick={() => setDesk("umpire")}
+          >
+            Umpire
+          </Button>
+          <Button
+            type="button"
             variant={desk === "sponsors" ? "default" : "outline"}
             aria-pressed={desk === "sponsors"}
             onClick={() => setDesk("sponsors")}
@@ -486,6 +453,8 @@ export function TournamentDirector({
           onSave={commit}
           onError={setError}
         />
+      ) : desk === "umpire" ? (
+        <UmpireDesk event={event} umpireToken={umpireToken} />
       ) : (
         <TournamentPanels
           event={event}
@@ -508,6 +477,60 @@ export function TournamentDirector({
         />
       )}
     </main>
+  );
+}
+
+function UmpireDesk({
+  event,
+  umpireToken,
+}: {
+  event: TournamentEvent;
+  umpireToken: string;
+}) {
+  const origin = useSyncExternalStore(
+    () => () => {},
+    () => window.location.origin,
+    () => "",
+  );
+  const umpireUrl = origin ? `${origin}/tournament/umpire/${umpireToken}` : "";
+
+  return (
+    <div className="space-y-4" data-tour="umpire">
+      {umpireToken ? (
+        umpireUrl ? (
+          <section className="flex flex-wrap items-center gap-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+            <SessionQr url={umpireUrl} alt="Umpire QR code" />
+            <div className="max-w-md space-y-2">
+              <h2 className="font-[family-name:var(--font-display)] text-2xl">
+                Umpire phone
+              </h2>
+              <p className="text-sm text-[var(--muted)]">
+                Have the umpire scan this. That phone can enter the score for
+                the court it is calling. They type their name at the start of
+                each game. Anyone with the scoreboard link can only watch.
+              </p>
+              <p
+                className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-100"
+                role="note"
+              >
+                <span className="font-medium">Important.</span> Only one umpire
+                phone can call a court. To switch umpires, that phone has to
+                leave the court it is calling before the next umpire can take
+                over.
+              </p>
+              <p className="break-all text-xs text-[var(--muted)]">
+                {umpireUrl}
+              </p>
+            </div>
+          </section>
+        ) : null
+      ) : (
+        <p className="text-sm text-[var(--muted)]">
+          Apply the latest database migration to turn on the umpire QR.
+        </p>
+      )}
+      <UmpirePaySheet event={event} />
+    </div>
   );
 }
 
