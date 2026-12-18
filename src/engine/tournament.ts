@@ -22,6 +22,8 @@ export interface TournamentTeam {
 export interface GameScore {
   a: number;
   b: number;
+  /** Person who called this game. Absent when the desk entered the score. */
+  umpireName?: string;
 }
 
 export type RallySide = "a" | "b";
@@ -41,6 +43,10 @@ export interface RallyLive extends RallySnapshot {
   firstServerA: 0 | 1 | null;
   /** Which player on team B is that team's first server. */
   firstServerB: 0 | 1 | null;
+  /** Name entered at the start of this game. */
+  umpireName: string | null;
+  /** Phone that entered `umpireName` for this game. */
+  umpireId: string | null;
 }
 
 export interface TournamentGroup {
@@ -227,6 +233,7 @@ const MAX_TEAMS = 64;
 const MAX_CATEGORIES = 10;
 const MAX_NAME = 80;
 const MAX_PLAYER = 40;
+const MAX_UMPIRE_NAME = 60;
 const MAX_CLUB = 40;
 const MAX_CLUBS = 32;
 export const MAX_SPONSOR_LOGOS = 80;
@@ -1169,6 +1176,121 @@ export function umpireTouchClaim(
   return writeClaim(state, matchId, { umpireId, claimedAt: now });
 }
 
+/** Name for the game this phone is calling. Another phone has to enter its own. */
+export function gameCallerName(
+  match: TournamentMatch,
+  umpireId: string,
+): string | null {
+  const live = sanitizeLive(match.live);
+  if (!live || live.gameIndex !== match.games.length) return null;
+  if (!live.umpireName || live.umpireId !== umpireId) return null;
+  return live.umpireName;
+}
+
+export function cleanUmpireName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const name = clip(value.trim().replace(/\s+/g, " "), MAX_UMPIRE_NAME);
+  return name || null;
+}
+
+/**
+ * Records who is calling the current game. The next game starts blank, so
+ * the same phone enters a name again.
+ */
+export function umpireSetGameUmpire(
+  state: TournamentState,
+  matchId: string,
+  name: string,
+  umpireId?: string,
+  now = Date.now(),
+): TournamentState {
+  const match = findMatch(state, matchId);
+  assertCanOfficiate(state, match);
+  assertCaller(match, umpireId, now);
+  const umpireName = cleanUmpireName(name);
+  if (!umpireName) throw new TournamentError("Enter your name.");
+  const live = ensureLive(match, state.format);
+  const withName = writeLive(state, matchId, {
+    ...live,
+    umpireName,
+    umpireId: umpireId ?? live.umpireId,
+  });
+  if (!umpireId) return withName;
+  return writeClaim(withName, matchId, { umpireId, claimedAt: now });
+}
+
+export interface UmpireCalledGame {
+  division: string;
+  matchNumber: number;
+  gameNumber: number;
+  scoreLabel: string;
+}
+
+export interface UmpirePayLine {
+  /** Latest spelling of this name. Matching ignores case. */
+  name: string;
+  games: UmpireCalledGame[];
+}
+
+/**
+ * A desk edit sends scores without a name. Keep the name already stored on
+ * that game so the pay count survives the correction.
+ */
+export function withUmpireNames(
+  prior: GameScore[],
+  next: GameScore[],
+): GameScore[] {
+  return next.map((game, index) => {
+    const scored = copyGame(game);
+    if (scored.umpireName) return scored;
+    const kept = cleanUmpireName(prior[index]?.umpireName);
+    return kept ? { ...scored, umpireName: kept } : scored;
+  });
+}
+
+/** Names already used on a finished game or the game in progress, A to Z. */
+export function umpireRoster(event: TournamentEvent): string[] {
+  const byKey = new Map<string, string>();
+  const remember = (value: unknown) => {
+    const name = cleanUmpireName(value);
+    if (!name) return;
+    byKey.set(name.toLocaleLowerCase(), name);
+  };
+  for (const category of event.categories) {
+    for (const match of category.matches) {
+      for (const game of match.games) remember(game.umpireName);
+      remember(match.live?.umpireName);
+    }
+  }
+  return [...byKey.values()].sort((a, b) => a.localeCompare(b));
+}
+
+/** Finished games grouped for pay. Desk-entered scores have no umpire name. */
+export function umpirePaySheet(event: TournamentEvent): UmpirePayLine[] {
+  const byKey = new Map<string, UmpirePayLine>();
+  for (const category of event.categories) {
+    for (const match of category.matches) {
+      match.games.forEach((game, index) => {
+        const name = cleanUmpireName(game.umpireName);
+        if (!name) return;
+        const key = name.toLocaleLowerCase();
+        const line = byKey.get(key) ?? { name, games: [] };
+        line.name = name;
+        line.games.push({
+          division: displayDivision(category),
+          matchNumber: match.number,
+          gameNumber: index + 1,
+          scoreLabel: `${game.a}–${game.b}`,
+        });
+        byKey.set(key, line);
+      });
+    }
+  }
+  return [...byKey.values()].sort(
+    (a, b) => b.games.length - a.games.length || a.name.localeCompare(b.name),
+  );
+}
+
 function assertCanOfficiate(state: TournamentState, match: TournamentMatch) {
   if (match.stage === "groups" && state.phase === "bracket") {
     throw new TournamentError(
@@ -1200,6 +1322,8 @@ function freshLive(
     past: [],
     firstServerA: singles ? 0 : null,
     firstServerB: singles ? 0 : null,
+    umpireName: null,
+    umpireId: null,
   };
 }
 
@@ -1409,7 +1533,14 @@ export function umpireFinishGame(
   if (Math.max(live.scoreA, live.scoreB) < target) {
     throw new TournamentError(`This game is played to ${target}.`);
   }
-  const games = [...match.games, { a: live.scoreA, b: live.scoreB }];
+  const umpireName = cleanUmpireName(live.umpireName);
+  if (!umpireName) {
+    throw new TournamentError("Enter your name before ending the game.");
+  }
+  const games = [
+    ...match.games,
+    { a: live.scoreA, b: live.scoreB, umpireName },
+  ];
   if (games.length < state.gamesPerMatch) {
     return writeLive(
       {
@@ -2894,7 +3025,7 @@ function assertGames(
     if (Math.max(game.a, game.b) < points) {
       throw new TournamentError(`This game is played to ${points}.`);
     }
-    return { a: game.a, b: game.b };
+    return copyGame(game);
   });
   const winner = matchWinnerId({
     id: "score",
@@ -3072,7 +3203,7 @@ function assertSetup(state: TournamentState) {
 function cloneMatches(matches: TournamentMatch[]): TournamentMatch[] {
   return matches.map((match) => ({
     ...match,
-    games: match.games.map((game) => ({ a: game.a, b: game.b })),
+    games: match.games.map((game) => copyGame(game)),
     live: cloneLive(match.live),
     claim: sanitizeClaim(match.claim),
   }));
@@ -3148,7 +3279,19 @@ function sanitizeLive(value: unknown): RallyLive | null {
     past,
     firstServerA: playerSlot(live.firstServerA),
     firstServerB: playerSlot(live.firstServerB),
+    umpireName: cleanUmpireName(live.umpireName),
+    umpireId:
+      typeof live.umpireId === "string" && live.umpireId.trim()
+        ? live.umpireId.trim()
+        : null,
   };
+}
+
+function copyGame(game: GameScore): GameScore {
+  const umpireName = cleanUmpireName(game.umpireName);
+  return umpireName
+    ? { a: game.a, b: game.b, umpireName }
+    : { a: game.a, b: game.b };
 }
 
 function playerSlot(value: unknown): 0 | 1 | null {

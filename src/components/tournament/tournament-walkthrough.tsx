@@ -4,7 +4,7 @@ import { Info } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
-type Desk = "tournament" | "sponsors";
+type Desk = "tournament" | "umpire" | "sponsors";
 
 const STEPS: {
   id: string;
@@ -16,14 +16,14 @@ const STEPS: {
   {
     id: "desks",
     desk: "tournament",
-    title: "Two desks",
-    body: "Tournament is where you build the event: categories, players, courts, and scores. Sponsors is where you add the logos that scroll on the public scoreboard.",
+    title: "Three desks",
+    body: "Tournament is where you build the event: categories, players, courts, and scores. Umpire has the phone QR and the games each umpire called. Sponsors is where you add the logos that scroll on the public scoreboard.",
   },
   {
     id: "share",
     desk: "tournament",
-    title: "Scoreboard and umpires",
-    body: "Scoreboard opens the view-only page for the gym TV. Umpire QR is the phone that enters the score for one court. Only one umpire phone can call a court. Dashboard takes you back to the club.",
+    title: "Scoreboard",
+    body: "Scoreboard opens the view-only page for the gym TV. Dashboard takes you back to the club.",
   },
   {
     id: "categories",
@@ -50,6 +50,12 @@ const STEPS: {
     title: "Scores",
     body: "After the draw is built, report games here or from an umpire phone. The scoreboard updates for the gym. You can swap a waiting match onto a court. Undo stays available until a score is saved.",
     phase: "live",
+  },
+  {
+    id: "umpire",
+    desk: "umpire",
+    title: "Umpire phones",
+    body: "Have each umpire scan this QR. That phone enters the score for one court, and only one phone can call a court. They type their name at the start of each game. Finished games are counted here for pay.",
   },
   {
     id: "sponsors",
@@ -118,8 +124,9 @@ export function TournamentGuide({
               How tournament mode works
             </p>
             <p className="mt-1 text-sm text-[var(--muted)]">
-              Tournament runs categories, courts, and scores. Sponsors adds the
-              logos on the public scoreboard.
+              Tournament runs categories, courts, and scores. Umpire has the
+              phone QR and the games each umpire called. Sponsors adds the logos
+              on the public scoreboard.
             </p>
             <Button
               type="button"
