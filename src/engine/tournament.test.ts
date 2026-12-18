@@ -55,7 +55,11 @@ import {
   umpireChooseSide,
   umpireClaimMatch,
   umpireFinishGame,
+  umpirePaySheet,
+  umpireRoster,
   umpirePoint,
+  withUmpireNames,
+  umpireSetGameUmpire,
   umpireReleaseMatch,
   umpireSetFirstServer,
   umpireSetServer,
@@ -1545,22 +1549,28 @@ describe("umpire rally", () => {
     ]);
     state = generateGroups(state);
     const matchId = state.matches[0]!.id;
+    state = umpireSetGameUmpire(state, matchId, "Nia Cruz");
     state = umpireChooseSide(state, matchId, "a");
     state = umpirePoint(state, matchId);
     expect(() => umpireFinishGame(state, matchId)).not.toThrow();
     state = umpireFinishGame(state, matchId);
     expect(state.matches[0]?.status).toBe("unreported");
-    expect(state.matches[0]?.games).toEqual([{ a: 1, b: 0 }]);
+    expect(state.matches[0]?.games).toEqual([
+      { a: 1, b: 0, umpireName: "Nia Cruz" },
+    ]);
     expect(state.matches[0]?.live).toMatchObject({
       gameIndex: 1,
       scoreA: 0,
       scoreB: 0,
       serving: null,
       server: 2,
+      umpireName: null,
     });
 
     state = umpireChooseSide(state, matchId, "b");
     state = umpirePoint(state, matchId);
+    expect(() => umpireFinishGame(state, matchId)).toThrow(/enter your name/i);
+    state = umpireSetGameUmpire(state, matchId, "nia cruz");
     state = umpirePoint(state, matchId);
     state = umpireFinishGame(state, matchId);
     expect(state.matches[0]?.status).toBe("reported");
@@ -1597,6 +1607,83 @@ describe("umpire rally", () => {
     expect(state.matches[0]?.claim).toBeNull();
     state = umpireClaimMatch(state, matchId, "ump-b", claimedAt);
     expect(state.matches[0]?.claim?.umpireId).toBe("ump-b");
+  });
+
+  it("asks for a name on each game and counts finished games for pay", () => {
+    let state = setDrawSettings(createTournament({ courtCount: 1 }), {
+      bracketCount: 1,
+      teamsPerBracket: 2,
+      gamesPerMatch: 2,
+      pointsToQuarters: 1,
+    });
+    state = addNamed(state, [
+      ["Ada", "Bea"],
+      ["Cy", "Dee"],
+    ]);
+    state = generateGroups(state);
+    const matchId = state.matches[0]!.id;
+    expect(() => umpireSetGameUmpire(state, matchId, "   ")).toThrow(
+      /enter your name/i,
+    );
+
+    state = umpireSetGameUmpire(state, matchId, "  Nia   Cruz ", "ump-a", 5);
+    expect(state.matches[0]?.live?.umpireName).toBe("Nia Cruz");
+    expect(state.matches[0]?.live?.umpireId).toBe("ump-a");
+    expect(state.matches[0]?.claim?.umpireId).toBe("ump-a");
+    state = umpireChooseSide(state, matchId, "a", "ump-a", 5);
+    state = umpirePoint(state, matchId, "ump-a", 5);
+    state = umpireFinishGame(state, matchId, "ump-a", 5);
+    expect(state.matches[0]?.live?.umpireName).toBeNull();
+
+    state = umpireSetGameUmpire(state, matchId, "nia cruz", "ump-a", 6);
+    state = umpireChooseSide(state, matchId, "a", "ump-a", 6);
+    state = umpirePoint(state, matchId, "ump-a", 6);
+    state = umpirePoint(state, matchId, "ump-a", 6);
+    state = umpireFinishGame(state, matchId, "ump-a", 6);
+
+    const event = normalizeTournamentEvent(tournamentEventFromState(state));
+    expect(event.categories[0]?.matches[0]?.games[0]?.umpireName).toBe(
+      "Nia Cruz",
+    );
+    expect(umpireRoster(event)).toEqual(["nia cruz"]);
+    expect(umpirePaySheet(event)).toEqual([
+      {
+        name: "nia cruz",
+        games: [
+          {
+            division: "Mixed 3.5",
+            matchNumber: 1,
+            gameNumber: 1,
+            scoreLabel: "1–0",
+          },
+          {
+            division: "Mixed 3.5",
+            matchNumber: 1,
+            gameNumber: 2,
+            scoreLabel: "2–0",
+          },
+        ],
+      },
+    ]);
+
+    const corrected = withUmpireNames(event.categories[0]!.matches[0]!.games, [
+      { a: 1, b: 0 },
+      { a: 0, b: 2 },
+    ]);
+    expect(corrected).toEqual([
+      { a: 1, b: 0, umpireName: "Nia Cruz" },
+      { a: 0, b: 2, umpireName: "nia cruz" },
+    ]);
+    expect(
+      umpirePaySheet(
+        tournamentEventFromState({
+          ...event.categories[0]!,
+          matches: event.categories[0]!.matches.map((match, index) =>
+            index === 0 ? { ...match, games: [{ a: 11, b: 7 }] } : match,
+          ),
+        }),
+      ),
+    ).toEqual([]);
   });
 
   it("tags each team's first server and keeps it through a point", () => {
@@ -2156,11 +2243,14 @@ describe("singles categories", () => {
     });
     expect(() => umpireSetServer(state, matchId, 2)).toThrow(/one server/i);
 
+    state = umpireSetGameUmpire(state, matchId, "Nia");
     state = umpirePoint(state, matchId);
     state = umpirePoint(state, matchId);
     state = umpireFinishGame(state, matchId);
     expect(state.matches[0]?.status).toBe("reported");
-    expect(state.matches[0]?.games).toEqual([{ a: 1, b: 2 }]);
+    expect(state.matches[0]?.games).toEqual([
+      { a: 1, b: 2, umpireName: "Nia" },
+    ]);
   });
 
   it("keeps singles format after start over", () => {

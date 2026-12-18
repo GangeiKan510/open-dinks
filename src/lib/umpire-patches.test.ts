@@ -42,6 +42,8 @@ function match(
       past: [],
       firstServerA: 0,
       firstServerB: 0,
+      umpireName: null,
+      umpireId: null,
     },
     claim: { umpireId: "ump-1", claimedAt: 1 },
   };
