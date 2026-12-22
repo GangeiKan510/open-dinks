@@ -71,21 +71,25 @@ describe("activeLandingSection", () => {
     ]);
   });
 
-  it("hides reviews until a featured note exists", () => {
+  it("keeps reviews in the nav when no featured note exists", () => {
     expect(
       visibleLandingSections({
-        reviews: false,
         openPlay: true,
         booking: true,
         tournament: true,
       }).map((section) => section.id),
-    ).toEqual(["open-play", "tournament", "court-rentals", "pricing"]);
+    ).toEqual([
+      "open-play",
+      "tournament",
+      "court-rentals",
+      "pricing",
+      "reviews",
+    ]);
   });
 
   it("hides a product section the operator turned off", () => {
     expect(
       visibleLandingSections({
-        reviews: true,
         openPlay: true,
         booking: false,
         tournament: false,

@@ -9,16 +9,14 @@ export const LANDING_SECTIONS = [
 export type LandingSectionId = (typeof LANDING_SECTIONS)[number]["id"];
 
 export type LandingVisibility = {
-  reviews: boolean;
   openPlay: boolean;
   booking: boolean;
   tournament: boolean;
 };
 
-/** Drops a section when that feature is hidden or no review is featured. */
+/** Drops a product section when that feature is hidden. Reviews stays. */
 export function visibleLandingSections(flags: LandingVisibility) {
   return LANDING_SECTIONS.filter((section) => {
-    if (section.id === "reviews") return flags.reviews;
     if (section.id === "open-play") return flags.openPlay;
     if (section.id === "tournament") return flags.tournament;
     if (section.id === "court-rentals") return flags.booking;

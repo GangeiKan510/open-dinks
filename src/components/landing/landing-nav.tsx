@@ -15,14 +15,12 @@ import { cn } from "@/lib/utils";
 export function LandingNav({
   ctaHref,
   ctaLabel,
-  showReviews,
   showOpenPlay,
   showBooking,
   showTournament,
 }: {
   ctaHref: string;
   ctaLabel: string;
-  showReviews: boolean;
   showOpenPlay: boolean;
   showBooking: boolean;
   showTournament: boolean;
@@ -31,12 +29,11 @@ export function LandingNav({
   const sections = useMemo(
     () =>
       visibleLandingSections({
-        reviews: showReviews,
         openPlay: showOpenPlay,
         booking: showBooking,
         tournament: showTournament,
       }),
-    [showReviews, showOpenPlay, showBooking, showTournament],
+    [showOpenPlay, showBooking, showTournament],
   );
   const [active, setActive] = useState<LandingSectionId>(sections[0].id);
 
