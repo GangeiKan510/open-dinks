@@ -59,7 +59,6 @@ import {
   reportMatchScore,
   withUmpireNames,
   seededAdvancers,
-  selectCategory,
   setCategoryCourts,
   setCategoryFormat,
   setDrawSettings,
@@ -100,14 +99,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { bracketBuildNotice } from "@/lib/entitlements";
 import { PRODUCT_NAME } from "@/lib/facility";
 import { deleteSponsorLogo, uploadSponsorLogo } from "@/lib/sponsor-logo";
-import {
-  directorDeskPatch,
-  isDirectorDeskOnlyChange,
-} from "@/lib/director-patches";
-import {
-  saveDirectorDeskPatch,
-  saveTournamentDocument,
-} from "@/lib/tournament-client";
+import { saveDirectorMerge } from "@/lib/tournament-client";
 import { isNewerTimestamp } from "@/lib/umpire-patches";
 import {
   LEGACY_TOURNAMENT_STORAGE_KEY,
@@ -119,13 +111,14 @@ import { createClient } from "@/lib/supabase/client";
 import {
   isLiveView,
   liveTeamsTabLabel,
+  resolveDeskCategoryId,
   resolveLiveView,
   type LiveView,
 } from "@/lib/tournament-live-view";
 
 type MatchFilter = "unreported" | "reported" | "court" | "all";
 
-/** Coalesce rapid director edits before writing the full tournament document. */
+/** Coalesce rapid director edits before merging them onto the latest row. */
 const DIRECTOR_SAVE_DEBOUNCE_MS = 400;
 
 export function TournamentDirector({
@@ -159,7 +152,12 @@ export function TournamentDirector({
     event: TournamentEvent;
     updatedAt: string;
   } | null>(null);
-  const state = activeCategory(event);
+  const [selectedCategoryId, setSelectedCategoryId] = useState(
+    initialEvent.activeCategoryId,
+  );
+  const state =
+    event.categories.find((category) => category.id === selectedCategoryId) ??
+    activeCategory(event);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<LiveView | null>(null);
   const [filter, setFilter] = useState<MatchFilter>("unreported");
@@ -179,6 +177,13 @@ export function TournamentDirector({
     updatedAtRef.current = updatedAt;
     savedRef.current = next;
     setEvent(next);
+    setSelectedCategoryId((current) =>
+      resolveDeskCategoryId(
+        next.categories.map((category) => category.id),
+        current,
+        next.activeCategoryId,
+      ),
+    );
   }, []);
 
   const settle = useCallback((ok: boolean) => {
@@ -197,32 +202,7 @@ export function TournamentDirector({
         const base = pendingBaseRef.current ?? savedRef.current;
         pendingEventRef.current = null;
         pendingBaseRef.current = null;
-        if (isDirectorDeskOnlyChange(base, next)) {
-          const result = await saveDirectorDeskPatch(
-            tournamentId,
-            directorDeskPatch(base, next),
-          );
-          if (!result.ok) {
-            pendingEventRef.current = null;
-            pendingBaseRef.current = null;
-            setError(
-              result.missingSchema
-                ? "Run the latest database migration, then try again."
-                : "Could not save the tournament. Check your connection and try again.",
-            );
-            setEvent(savedRef.current);
-            settle(false);
-            return;
-          }
-          adopt(result.event, result.updatedAt);
-          setError(null);
-          continue;
-        }
-        const result = await saveTournamentDocument(
-          tournamentId,
-          next,
-          updatedAtRef.current,
-        );
+        const result = await saveDirectorMerge(tournamentId, base, next);
         if (!result.ok) {
           pendingEventRef.current = null;
           pendingBaseRef.current = null;
@@ -243,8 +223,7 @@ export function TournamentDirector({
           settle(false);
           return;
         }
-        updatedAtRef.current = result.updatedAt;
-        savedRef.current = next;
+        adopt(result.event, result.updatedAt);
         setError(null);
       }
       const remote = remoteRef.current;
@@ -500,6 +479,48 @@ export function TournamentDirector({
           clear={clear}
           setPicked={setPicked}
           setFilter={setFilter}
+          onSelectCategory={(categoryId) => {
+            setPicked(null);
+            setSelectedCategoryId(categoryId);
+          }}
+          onAddCategory={(name) => {
+            try {
+              const next = addCategory(event, name);
+              setSelectedCategoryId(next.activeCategoryId);
+              commit(next);
+              setError(null);
+              return true;
+            } catch (caught) {
+              setError(
+                caught instanceof TournamentError
+                  ? caught.message
+                  : "Could not update the draw.",
+              );
+              return false;
+            }
+          }}
+          onRemoveCategory={() => {
+            try {
+              const next = removeCategory(event, state.id);
+              setSelectedCategoryId(
+                resolveDeskCategoryId(
+                  next.categories.map((category) => category.id),
+                  selectedCategoryId,
+                  next.activeCategoryId,
+                ),
+              );
+              commit(next);
+              setError(null);
+              return true;
+            } catch (caught) {
+              setError(
+                caught instanceof TournamentError
+                  ? caught.message
+                  : "Could not update the draw.",
+              );
+              return false;
+            }
+          }}
           onClearError={() => setError(null)}
           undoOpen={undoOpen}
           setUndoOpen={setUndoOpen}
@@ -578,6 +599,9 @@ function TournamentPanels({
   clear,
   setPicked,
   setFilter,
+  onSelectCategory,
+  onAddCategory,
+  onRemoveCategory,
   onClearError,
   undoOpen,
   setUndoOpen,
@@ -596,6 +620,9 @@ function TournamentPanels({
   clear: (matchId: string) => void;
   setPicked: (picked: LiveView | null) => void;
   setFilter: (filter: MatchFilter) => void;
+  onSelectCategory: (categoryId: string) => void;
+  onAddCategory: (name: string) => boolean;
+  onRemoveCategory: () => boolean;
   onClearError: () => void;
   undoOpen: boolean;
   setUndoOpen: (open: boolean) => void;
@@ -644,14 +671,14 @@ function TournamentPanels({
     <>
       <CategoryBar
         event={event}
+        selectedCategoryId={state.id}
         error={error}
         onSelect={(categoryId) => {
-          setPicked(null);
           clearSwapSelection();
-          runEvent(() => selectCategory(event, categoryId));
+          onSelectCategory(categoryId);
         }}
-        onAdd={(name) => runEvent(() => addCategory(event, name))}
-        onRemove={() => runEvent(() => removeCategory(event, state.id))}
+        onAdd={onAddCategory}
+        onRemove={onRemoveCategory}
         onClearError={onClearError}
       />
 
@@ -1255,6 +1282,7 @@ function SponsorLogos({
 
 function CategoryBar({
   event,
+  selectedCategoryId,
   error,
   onSelect,
   onAdd,
@@ -1262,6 +1290,7 @@ function CategoryBar({
   onClearError,
 }: {
   event: TournamentEvent;
+  selectedCategoryId: string;
   error: string | null;
   onSelect: (categoryId: string) => void;
   onAdd: (name: string) => boolean;
@@ -1274,7 +1303,7 @@ function CategoryBar({
   const [removeConfirm, setRemoveConfirm] = useState("");
   const [removeAttempted, setRemoveAttempted] = useState(false);
   const active = event.categories.find(
-    (category) => category.id === event.activeCategoryId,
+    (category) => category.id === selectedCategoryId,
   );
 
   function closeAdd() {
@@ -1343,7 +1372,7 @@ function CategoryBar({
         aria-label="Categories"
       >
         {event.categories.map((category) => {
-          const selected = category.id === event.activeCategoryId;
+          const selected = category.id === selectedCategoryId;
           return (
             <Button
               key={category.id}
