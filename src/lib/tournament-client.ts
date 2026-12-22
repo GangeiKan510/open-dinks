@@ -1,4 +1,9 @@
 import type { TournamentEvent } from "@/engine/tournament";
+import {
+  applyDirectorDeskPatch,
+  isEmptyDirectorDeskPatch,
+  type DirectorDeskPatch,
+} from "@/lib/director-patches";
 import type { MatchFieldPatch } from "@/lib/umpire-patches";
 import {
   tournamentEventFromDocument,
@@ -60,6 +65,84 @@ export async function saveTournamentDocument(
     event: loaded ?? undefined,
     updatedAt: fresh.data?.updated_at,
   };
+}
+
+const DIRECTOR_DESK_SAVE_ATTEMPTS = 5;
+
+/**
+ * Writes desk labels onto the latest tournament row. Scores stay as the
+ * server has them, even if an umpire saved while the host was editing.
+ */
+export async function saveDirectorDeskPatch(
+  tournamentId: string,
+  patch: DirectorDeskPatch,
+): Promise<SaveUmpireResult> {
+  const supabase = createClient();
+  if (isEmptyDirectorDeskPatch(patch)) {
+    const fresh = await supabase
+      .from("tournaments")
+      .select("document, updated_at")
+      .eq("id", tournamentId)
+      .maybeSingle();
+    const event = fresh.data
+      ? tournamentEventFromDocument(fresh.data.document)
+      : null;
+    if (!event || typeof fresh.data?.updated_at !== "string") {
+      return {
+        ok: false,
+        missingSchema: isMissingSchemaError(fresh.error),
+      };
+    }
+    return { ok: true, event, updatedAt: fresh.data.updated_at };
+  }
+
+  for (let attempt = 0; attempt < DIRECTOR_DESK_SAVE_ATTEMPTS; attempt += 1) {
+    const fresh = await supabase
+      .from("tournaments")
+      .select("document, updated_at")
+      .eq("id", tournamentId)
+      .maybeSingle();
+    if (fresh.error) {
+      console.error("[tournament] desk save failed", fresh.error.code);
+      return {
+        ok: false,
+        missingSchema: isMissingSchemaError(fresh.error),
+      };
+    }
+    const current = fresh.data
+      ? tournamentEventFromDocument(fresh.data.document)
+      : null;
+    if (!current || typeof fresh.data?.updated_at !== "string") {
+      return { ok: false, missingSchema: false };
+    }
+
+    let next: TournamentEvent;
+    try {
+      next = applyDirectorDeskPatch(current, patch);
+    } catch {
+      return { ok: false, missingSchema: false };
+    }
+
+    const { data, error } = await supabase
+      .from("tournaments")
+      .update({ document: tournamentEventToJson(next) })
+      .eq("id", tournamentId)
+      .eq("updated_at", fresh.data.updated_at)
+      .select("updated_at")
+      .maybeSingle();
+    if (error) {
+      console.error("[tournament] desk save failed", error.code);
+      return {
+        ok: false,
+        missingSchema: isMissingSchemaError(error),
+      };
+    }
+    if (data?.updated_at) {
+      return { ok: true, event: next, updatedAt: data.updated_at };
+    }
+  }
+
+  return { ok: false, missingSchema: false };
 }
 
 export async function saveUmpirePatches(
