@@ -5,11 +5,7 @@ export function FeaturedReviews({ reviews }: { reviews: FeaturedReview[] }) {
   if (reviews.length === 0) return null;
 
   return (
-    <section
-      id="reviews"
-      className="mx-auto max-w-6xl px-6 py-16"
-      aria-label="Reviews"
-    >
+    <section className="mx-auto max-w-6xl px-6 py-16" aria-label="Reviews">
       <h2 className="text-3xl font-semibold tracking-tight text-[var(--foreground)] md:text-4xl">
         Reviews
       </h2>
