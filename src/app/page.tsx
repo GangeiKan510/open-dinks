@@ -75,7 +75,6 @@ export default async function HomePage() {
       <LandingNav
         ctaHref={ctaHref}
         ctaLabel={ctaLabel}
-        showReviews={reviews.length > 0}
         showOpenPlay={catalog.openPlay}
         showBooking={catalog.booking}
         showTournament={catalog.tournament}
@@ -425,20 +424,28 @@ export default async function HomePage() {
 
       <PricingSection ctaHref={ctaHref} ctaLabel={ctaLabel} catalog={catalog} />
 
-      <FeaturedReviews reviews={reviews} />
+      <div id="reviews">
+        <FeaturedReviews reviews={reviews} />
 
-      <section id="feedback" className="mx-auto max-w-xl px-6 pb-24">
-        <h2 className="text-3xl font-semibold tracking-tight text-[var(--foreground)]">
-          Tell us how it went
-        </h2>
-        <p className="mt-3 text-sm leading-relaxed text-[var(--muted)]">
-          Add your club&apos;s name and a note. If we feature it, it shows on
-          this page as a review.
-        </p>
-        <div className="mt-6">
-          <FeedbackForm />
-        </div>
-      </section>
+        <section
+          id="feedback"
+          className={cn(
+            "mx-auto max-w-xl px-6 pb-24",
+            reviews.length === 0 && "pt-16",
+          )}
+        >
+          <h2 className="text-3xl font-semibold tracking-tight text-[var(--foreground)]">
+            Tell us how it went
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-[var(--muted)]">
+            Add your club&apos;s name and a note. If we feature it, it shows on
+            this page as a review.
+          </p>
+          <div className="mt-6">
+            <FeedbackForm />
+          </div>
+        </section>
+      </div>
 
       <footer className="border-t border-[var(--border)]">
         <div className="mx-auto grid max-w-6xl gap-10 px-6 py-12 sm:grid-cols-2 md:grid-cols-4">
@@ -480,14 +487,12 @@ export default async function HomePage() {
             >
               Pricing
             </a>
-            {reviews.length > 0 ? (
-              <a
-                href="#reviews"
-                className="block text-[var(--muted)] hover:text-[var(--foreground)]"
-              >
-                Reviews
-              </a>
-            ) : null}
+            <a
+              href="#reviews"
+              className="block text-[var(--muted)] hover:text-[var(--foreground)]"
+            >
+              Reviews
+            </a>
           </div>
         </div>
       </footer>

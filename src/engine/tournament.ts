@@ -1362,6 +1362,21 @@ function writeLive(
   };
 }
 
+/**
+ * Scoreboard mark for the rally in progress.
+ * One dot is the first server. Two dots are the second server.
+ * Singles has one server, so one dot.
+ */
+export function liveServeMark(
+  format: TournamentFormat,
+  live: Pick<RallySnapshot, "serving" | "server"> | null | undefined,
+): { dots: 1 | 2; label: string } | null {
+  if (!live?.serving) return null;
+  if (format === "singles") return { dots: 1, label: "Serving" };
+  if (live.server === 2) return { dots: 2, label: "2nd server" };
+  return { dots: 1, label: "1st server" };
+}
+
 /** The serving side for this rally. Doubles starts on server 2; singles on 1. */
 export function umpireChooseSide(
   state: TournamentState,
@@ -2488,6 +2503,44 @@ export function displayTournamentName(state: TournamentState): string {
 
 export function displayDivision(state: TournamentState): string {
   return state.division.trim() || "Open";
+}
+
+export interface PlayerSearchHit {
+  categoryId: string;
+  division: string;
+  teamId: string;
+  teamName: string;
+  playerName: string;
+}
+
+/** Players whose name contains the query, across every category. */
+export function searchTournamentPlayers(
+  event: TournamentEvent,
+  query: string,
+): PlayerSearchHit[] {
+  const needle = query.trim().toLocaleLowerCase();
+  if (needle.length === 0) return [];
+  const hits: PlayerSearchHit[] = [];
+  for (const category of event.categories) {
+    const division = displayDivision(category);
+    for (const team of category.teams) {
+      for (const player of team.players) {
+        if (!player.toLocaleLowerCase().includes(needle)) continue;
+        hits.push({
+          categoryId: category.id,
+          division,
+          teamId: team.id,
+          teamName: team.name,
+          playerName: player,
+        });
+      }
+    }
+  }
+  return hits.sort(
+    (a, b) =>
+      a.playerName.localeCompare(b.playerName) ||
+      a.division.localeCompare(b.division),
+  );
 }
 
 export function teamName(

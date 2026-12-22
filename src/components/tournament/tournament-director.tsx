@@ -59,7 +59,6 @@ import {
   reportMatchScore,
   withUmpireNames,
   seededAdvancers,
-  selectCategory,
   setCategoryCourts,
   setCategoryFormat,
   setDrawSettings,
@@ -100,7 +99,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { bracketBuildNotice } from "@/lib/entitlements";
 import { PRODUCT_NAME } from "@/lib/facility";
 import { deleteSponsorLogo, uploadSponsorLogo } from "@/lib/sponsor-logo";
-import { saveTournamentDocument } from "@/lib/tournament-client";
+import { saveDirectorMerge } from "@/lib/tournament-client";
 import { isNewerTimestamp } from "@/lib/umpire-patches";
 import {
   LEGACY_TOURNAMENT_STORAGE_KEY,
@@ -109,24 +108,18 @@ import {
   tournamentEventFromDocument,
 } from "@/lib/tournament-document";
 import { createClient } from "@/lib/supabase/client";
+import {
+  isLiveView,
+  liveTeamsTabLabel,
+  resolveDeskCategoryId,
+  resolveLiveView,
+  type LiveView,
+} from "@/lib/tournament-live-view";
 
 type MatchFilter = "unreported" | "reported" | "court" | "all";
-type LiveView = "groups" | "bracket" | "settings";
 
-/** Coalesce rapid director edits before writing the full tournament document. */
+/** Coalesce rapid director edits before merging them onto the latest row. */
 const DIRECTOR_SAVE_DEBOUNCE_MS = 400;
-
-function resolveLiveView(
-  phase: TournamentState["phase"],
-  picked: LiveView | null,
-): LiveView {
-  if (picked === "settings") return "settings";
-  if (phase === "bracket") {
-    if (picked === "groups" || picked === "bracket") return picked;
-    return "bracket";
-  }
-  return "groups";
-}
 
 export function TournamentDirector({
   tournamentId,
@@ -149,6 +142,7 @@ export function TournamentDirector({
   const savedRef = useRef(initialEvent);
   const pendingRef = useRef(0);
   const pendingEventRef = useRef<TournamentEvent | null>(null);
+  const pendingBaseRef = useRef<TournamentEvent | null>(null);
   const savingRef = useRef(false);
   const waitersRef = useRef<Array<(ok: boolean) => void>>([]);
   const flushRef = useRef<() => Promise<void>>(async () => {});
@@ -158,7 +152,12 @@ export function TournamentDirector({
     event: TournamentEvent;
     updatedAt: string;
   } | null>(null);
-  const state = activeCategory(event);
+  const [selectedCategoryId, setSelectedCategoryId] = useState(
+    initialEvent.activeCategoryId,
+  );
+  const state =
+    event.categories.find((category) => category.id === selectedCategoryId) ??
+    activeCategory(event);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<LiveView | null>(null);
   const [filter, setFilter] = useState<MatchFilter>("unreported");
@@ -178,6 +177,13 @@ export function TournamentDirector({
     updatedAtRef.current = updatedAt;
     savedRef.current = next;
     setEvent(next);
+    setSelectedCategoryId((current) =>
+      resolveDeskCategoryId(
+        next.categories.map((category) => category.id),
+        current,
+        next.activeCategoryId,
+      ),
+    );
   }, []);
 
   const settle = useCallback((ok: boolean) => {
@@ -193,14 +199,13 @@ export function TournamentDirector({
     try {
       while (pendingEventRef.current) {
         const next = pendingEventRef.current;
+        const base = pendingBaseRef.current ?? savedRef.current;
         pendingEventRef.current = null;
-        const result = await saveTournamentDocument(
-          tournamentId,
-          next,
-          updatedAtRef.current,
-        );
+        pendingBaseRef.current = null;
+        const result = await saveDirectorMerge(tournamentId, base, next);
         if (!result.ok) {
           pendingEventRef.current = null;
+          pendingBaseRef.current = null;
           if (result.conflict && result.event && result.updatedAt) {
             updatedAtRef.current = "";
             adopt(result.event, result.updatedAt);
@@ -218,8 +223,7 @@ export function TournamentDirector({
           settle(false);
           return;
         }
-        updatedAtRef.current = result.updatedAt;
-        savedRef.current = next;
+        adopt(result.event, result.updatedAt);
         setError(null);
       }
       const remote = remoteRef.current;
@@ -229,6 +233,7 @@ export function TournamentDirector({
       settle(true);
     } catch {
       pendingEventRef.current = null;
+      pendingBaseRef.current = null;
       setError(
         "Could not save the tournament. Check your connection and try again.",
       );
@@ -256,6 +261,9 @@ export function TournamentDirector({
   const commit = useCallback(
     (next: TournamentEvent) => {
       setEvent(next);
+      if (pendingBaseRef.current == null) {
+        pendingBaseRef.current = savedRef.current;
+      }
       pendingEventRef.current = next;
       const pending = new Promise<boolean>((resolve) => {
         waitersRef.current.push(resolve);
@@ -471,6 +479,48 @@ export function TournamentDirector({
           clear={clear}
           setPicked={setPicked}
           setFilter={setFilter}
+          onSelectCategory={(categoryId) => {
+            setPicked(null);
+            setSelectedCategoryId(categoryId);
+          }}
+          onAddCategory={(name) => {
+            try {
+              const next = addCategory(event, name);
+              setSelectedCategoryId(next.activeCategoryId);
+              commit(next);
+              setError(null);
+              return true;
+            } catch (caught) {
+              setError(
+                caught instanceof TournamentError
+                  ? caught.message
+                  : "Could not update the draw.",
+              );
+              return false;
+            }
+          }}
+          onRemoveCategory={() => {
+            try {
+              const next = removeCategory(event, state.id);
+              setSelectedCategoryId(
+                resolveDeskCategoryId(
+                  next.categories.map((category) => category.id),
+                  selectedCategoryId,
+                  next.activeCategoryId,
+                ),
+              );
+              commit(next);
+              setError(null);
+              return true;
+            } catch (caught) {
+              setError(
+                caught instanceof TournamentError
+                  ? caught.message
+                  : "Could not update the draw.",
+              );
+              return false;
+            }
+          }}
           onClearError={() => setError(null)}
           undoOpen={undoOpen}
           setUndoOpen={setUndoOpen}
@@ -549,6 +599,9 @@ function TournamentPanels({
   clear,
   setPicked,
   setFilter,
+  onSelectCategory,
+  onAddCategory,
+  onRemoveCategory,
   onClearError,
   undoOpen,
   setUndoOpen,
@@ -567,6 +620,9 @@ function TournamentPanels({
   clear: (matchId: string) => void;
   setPicked: (picked: LiveView | null) => void;
   setFilter: (filter: MatchFilter) => void;
+  onSelectCategory: (categoryId: string) => void;
+  onAddCategory: (name: string) => boolean;
+  onRemoveCategory: () => boolean;
   onClearError: () => void;
   undoOpen: boolean;
   setUndoOpen: (open: boolean) => void;
@@ -615,14 +671,14 @@ function TournamentPanels({
     <>
       <CategoryBar
         event={event}
+        selectedCategoryId={state.id}
         error={error}
         onSelect={(categoryId) => {
-          setPicked(null);
           clearSwapSelection();
-          runEvent(() => selectCategory(event, categoryId));
+          onSelectCategory(categoryId);
         }}
-        onAdd={(name) => runEvent(() => addCategory(event, name))}
-        onRemove={() => runEvent(() => removeCategory(event, state.id))}
+        onAdd={onAddCategory}
+        onRemove={onRemoveCategory}
         onClearError={onClearError}
       />
 
@@ -670,11 +726,7 @@ function TournamentPanels({
           <Tabs
             value={view}
             onValueChange={(value) => {
-              if (
-                value === "settings" ||
-                value === "bracket" ||
-                value === "groups"
-              ) {
+              if (isLiveView(value)) {
                 setPicked(value);
               }
             }}
@@ -689,6 +741,9 @@ function TournamentPanels({
                 {state.phase === "bracket" ? (
                   <Progress state={state} stage="bracket" />
                 ) : null}
+              </TabsTrigger>
+              <TabsTrigger value="teams">
+                {liveTeamsTabLabel(state.format)}
               </TabsTrigger>
               <TabsTrigger value="settings">Category Settings</TabsTrigger>
             </TabsList>
@@ -706,7 +761,7 @@ function TournamentPanels({
                 <p className="text-sm text-[var(--muted)]">
                   Use Swap when a player would get consecutive games — pull a
                   match off court or reorder who is up next. Fix name typos in
-                  Category Settings.
+                  the {liveTeamsTabLabel(state.format)} tab.
                 </p>
               )}
               <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
@@ -737,7 +792,8 @@ function TournamentPanels({
                 Winners move forward. Third place can be played as soon as the
                 semifinals are done. Changing a score pulls that team back out
                 of the next round. Use Swap to interchange courts or queue
-                order. Fix name typos in Category Settings.
+                order. Fix name typos in the {liveTeamsTabLabel(state.format)}{" "}
+                tab.
               </p>
               <BracketBoard
                 state={state}
@@ -750,12 +806,15 @@ function TournamentPanels({
               />
             </TabsContent>
 
-            <TabsContent value="settings" className="space-y-6">
-              <CategorySettingsPanel
+            <TabsContent value="teams" className="space-y-6">
+              <CategoryTeamsPanel
                 state={state}
-                run={run}
                 onRenameTeam={handleRenameTeam}
               />
+            </TabsContent>
+
+            <TabsContent value="settings" className="space-y-6">
+              <CategorySettingsPanel state={state} run={run} />
             </TabsContent>
           </Tabs>
         </div>
@@ -1223,6 +1282,7 @@ function SponsorLogos({
 
 function CategoryBar({
   event,
+  selectedCategoryId,
   error,
   onSelect,
   onAdd,
@@ -1230,6 +1290,7 @@ function CategoryBar({
   onClearError,
 }: {
   event: TournamentEvent;
+  selectedCategoryId: string;
   error: string | null;
   onSelect: (categoryId: string) => void;
   onAdd: (name: string) => boolean;
@@ -1242,7 +1303,7 @@ function CategoryBar({
   const [removeConfirm, setRemoveConfirm] = useState("");
   const [removeAttempted, setRemoveAttempted] = useState(false);
   const active = event.categories.find(
-    (category) => category.id === event.activeCategoryId,
+    (category) => category.id === selectedCategoryId,
   );
 
   function closeAdd() {
@@ -1311,7 +1372,7 @@ function CategoryBar({
         aria-label="Categories"
       >
         {event.categories.map((category) => {
-          const selected = category.id === event.activeCategoryId;
+          const selected = category.id === selectedCategoryId;
           return (
             <Button
               key={category.id}
@@ -1463,19 +1524,14 @@ function CategoryBar({
 function CategorySettingsPanel({
   state,
   run,
-  onRenameTeam,
 }: {
   state: TournamentState;
   run: (action: () => TournamentState) => boolean;
-  onRenameTeam: (teamId: string, playerA: string, playerB?: string) => boolean;
 }) {
   const singles = state.format === "singles";
-  const sortedTeams = state.teams
-    .slice()
-    .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+    <div className="max-w-2xl">
       <section className="space-y-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
         <div className="space-y-1">
           <h2 className="font-[family-name:var(--font-display)] text-2xl">
@@ -1580,57 +1636,70 @@ function CategorySettingsPanel({
           </p>
         </div>
       </section>
-
-      <section className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="space-y-1">
-            <h2 className="font-[family-name:var(--font-display)] text-2xl">
-              {singles ? "Players" : "Teams"}
-            </h2>
-            <p className="text-sm text-[var(--muted)]">
-              Fix typos without rebuilding the draw. Matches and standings keep
-              the same entries.
-            </p>
-          </div>
-          <span className="text-sm tabular-nums text-[var(--muted)]">
-            {state.teams.length}
-          </span>
-        </div>
-        {sortedTeams.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-[var(--border)] px-4 py-8 text-sm text-[var(--muted)]">
-            No {singles ? "players" : "teams"} in this category.
-          </p>
-        ) : (
-          <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)]">
-            {sortedTeams.map((team, index) => {
-              const group =
-                team.bracketIndex != null
-                  ? bracketName(team.bracketIndex)
-                  : null;
-              return (
-                <li
-                  key={team.id}
-                  className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-xs uppercase tracking-[0.14em] text-[var(--muted)]">
-                      {index + 1}
-                      {group ? ` · ${group}` : ""}
-                      {team.club ? ` · ${team.club}` : ""}
-                    </p>
-                    <SettingsTeamEditor
-                      team={team}
-                      format={state.format}
-                      onRename={onRenameTeam}
-                    />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
     </div>
+  );
+}
+
+function CategoryTeamsPanel({
+  state,
+  onRenameTeam,
+}: {
+  state: TournamentState;
+  onRenameTeam: (teamId: string, playerA: string, playerB?: string) => boolean;
+}) {
+  const singles = state.format === "singles";
+  const sortedTeams = state.teams
+    .slice()
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-1">
+          <h2 className="font-[family-name:var(--font-display)] text-2xl">
+            {singles ? "Players" : "Teams"}
+          </h2>
+          <p className="text-sm text-[var(--muted)]">
+            Fix typos without rebuilding the draw. Matches and standings keep
+            the same entries.
+          </p>
+        </div>
+        <span className="text-sm tabular-nums text-[var(--muted)]">
+          {state.teams.length}
+        </span>
+      </div>
+      {sortedTeams.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-[var(--border)] px-4 py-8 text-sm text-[var(--muted)]">
+          No {singles ? "players" : "teams"} in this category.
+        </p>
+      ) : (
+        <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)]">
+          {sortedTeams.map((team, index) => {
+            const group =
+              team.bracketIndex != null ? bracketName(team.bracketIndex) : null;
+            return (
+              <li
+                key={team.id}
+                className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 space-y-1">
+                  <p className="text-xs uppercase tracking-[0.14em] text-[var(--muted)]">
+                    {index + 1}
+                    {group ? ` · ${group}` : ""}
+                    {team.club ? ` · ${team.club}` : ""}
+                  </p>
+                  <SettingsTeamEditor
+                    team={team}
+                    format={state.format}
+                    onRename={onRenameTeam}
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 
