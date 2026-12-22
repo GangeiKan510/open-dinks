@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_THEME,
   parseTheme,
+  resolvePublicTheme,
   resolveTheme,
   THEME_IDS,
 } from "@/lib/theme";
@@ -28,5 +29,10 @@ describe("resolveTheme", () => {
     expect(resolveTheme(undefined, "red")).toBe("red");
     expect(resolveTheme("", "mono")).toBe("mono");
     expect(resolveTheme(null, null)).toBe(DEFAULT_THEME);
+  });
+
+  it("uses the host account theme on a shared board", () => {
+    expect(resolvePublicTheme("blue")).toBe("blue");
+    expect(resolvePublicTheme(undefined)).toBe(DEFAULT_THEME);
   });
 });

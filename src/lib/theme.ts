@@ -29,6 +29,11 @@ export function parseTheme(value: unknown): ThemeId {
   return DEFAULT_THEME;
 }
 
+/** Shared boards follow the host account, not the visitor cookie. */
+export function resolvePublicTheme(ownerTheme: unknown): ThemeId {
+  return parseTheme(ownerTheme);
+}
+
 /** Cookie wins when set, so the control matches the theme already on screen. */
 export function resolveTheme(
   cookieValue: string | undefined | null,

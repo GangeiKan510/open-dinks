@@ -908,6 +908,18 @@ export type Database = {
         Args: { p_token: string };
         Returns: boolean;
       };
+      tournament_public_theme: {
+        Args: { p_token: string };
+        Returns: string;
+      };
+      tournament_umpire_theme: {
+        Args: { p_token: string };
+        Returns: string;
+      };
+      session_public_theme: {
+        Args: { p_token: string };
+        Returns: string;
+      };
       billing_allowlisted: {
         Args: Record<string, never>;
         Returns: boolean;
