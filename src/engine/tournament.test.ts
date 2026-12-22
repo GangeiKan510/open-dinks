@@ -35,6 +35,7 @@ import {
   bracketColumns,
   canUndoDraw,
   isThirdPlaceMatch,
+  liveServeMark,
   undoUnscoredDraw,
   upcomingMatches,
   removeCategory,
@@ -43,6 +44,7 @@ import {
   setSponsorTier,
   reportMatchScore,
   resetDraw,
+  searchTournamentPlayers,
   setCategoryCourts,
   setCategoryFormat,
   setDrawSettings,
@@ -178,6 +180,39 @@ describe("tournament pools", () => {
     expect(
       state.groups.reduce((sum, group) => sum + group.teamIds.length, 0),
     ).toBe(9);
+  });
+
+  it("finds a player by part of their name across categories", () => {
+    let event = createTournamentEvent({ division: "Open" });
+    event = {
+      ...event,
+      categories: [addTeam(event.categories[0]!, "Ada Cruz", "Bea Santos")],
+    };
+    event = addCategory(event, "Mixed");
+    const mixed = event.categories.find(
+      (category) => category.division === "Mixed",
+    );
+    if (!mixed) throw new Error("Mixed category missing");
+    event = {
+      ...event,
+      categories: event.categories.map((category) =>
+        category.id === mixed.id
+          ? addTeam(category, "Cruz Miguel", "Dia Reyes")
+          : category,
+      ),
+    };
+
+    expect(searchTournamentPlayers(event, "  ")).toEqual([]);
+    expect(
+      searchTournamentPlayers(event, "cruz").map((hit) => [
+        hit.playerName,
+        hit.division,
+      ]),
+    ).toEqual([
+      ["Ada Cruz", "Open"],
+      ["Cruz Miguel", "Mixed"],
+    ]);
+    expect(searchTournamentPlayers(event, "nobody")).toEqual([]);
   });
 
   it("rejects a short draw, a blank name, and a duplicate team", () => {
@@ -1505,6 +1540,23 @@ describe("umpire rally", () => {
     state = generateGroups(state);
     return { state, matchId: state.matches[0]!.id };
   }
+
+  it("marks the first or second server with dots for the scoreboard", () => {
+    expect(liveServeMark("doubles", null)).toBeNull();
+    expect(liveServeMark("doubles", { serving: null, server: 2 })).toBeNull();
+    expect(liveServeMark("doubles", { serving: "a", server: 2 })).toEqual({
+      dots: 2,
+      label: "2nd server",
+    });
+    expect(liveServeMark("doubles", { serving: "b", server: 1 })).toEqual({
+      dots: 1,
+      label: "1st server",
+    });
+    expect(liveServeMark("singles", { serving: "a", server: 1 })).toEqual({
+      dots: 1,
+      label: "Serving",
+    });
+  });
 
   it("scores only the serving team and rotates servers on a sideout", () => {
     const startedMatch = started();
