@@ -25,3 +25,14 @@ export function resolveLiveView(
 export function liveTeamsTabLabel(format: "singles" | "doubles"): string {
   return format === "singles" ? "Players" : "Teams";
 }
+
+/** Keep this screen on its category when another device updates the draw. */
+export function resolveDeskCategoryId(
+  categoryIds: readonly string[],
+  selectedId: string,
+  fallbackId: string,
+): string {
+  if (categoryIds.includes(selectedId)) return selectedId;
+  if (categoryIds.includes(fallbackId)) return fallbackId;
+  return categoryIds[0] ?? selectedId;
+}

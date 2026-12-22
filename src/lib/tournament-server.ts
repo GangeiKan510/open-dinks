@@ -101,36 +101,46 @@ async function alignTournamentCourts(
 ): Promise<{ event: TournamentEvent; updatedAt: string }> {
   const count = await settingsCourtCount(supabase, userId);
   if (count == null) return { event, updatedAt: row.updated_at };
-  const next = applyVenueCourtCount(event, count);
-  if (next === event) return { event, updatedAt: row.updated_at };
 
-  const { data, error } = await supabase
-    .from("tournaments")
-    .update({ document: tournamentEventToJson(next) })
-    .eq("id", row.id)
-    .eq("updated_at", row.updated_at)
-    .select("updated_at")
-    .maybeSingle();
-  if (error) {
-    console.error("[tournament] court sync failed", error.code);
-    return { event: next, updatedAt: row.updated_at };
-  }
-  if (data?.updated_at) return { event: next, updatedAt: data.updated_at };
+  let currentEvent = event;
+  let currentUpdatedAt = row.updated_at;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const next = applyVenueCourtCount(currentEvent, count);
+    if (next === currentEvent) {
+      return { event: currentEvent, updatedAt: currentUpdatedAt };
+    }
 
-  const fresh = await supabase
-    .from("tournaments")
-    .select("document, updated_at")
-    .eq("id", row.id)
-    .maybeSingle();
-  const loaded = fresh.data
-    ? tournamentEventFromDocument(fresh.data.document)
-    : null;
-  if (!loaded || !fresh.data?.updated_at) {
-    return { event: next, updatedAt: row.updated_at };
+    const { data, error } = await supabase
+      .from("tournaments")
+      .update({ document: tournamentEventToJson(next) })
+      .eq("id", row.id)
+      .eq("updated_at", currentUpdatedAt)
+      .select("updated_at")
+      .maybeSingle();
+    if (error) {
+      console.error("[tournament] court sync failed", error.code);
+      return { event: next, updatedAt: currentUpdatedAt };
+    }
+    if (data?.updated_at) return { event: next, updatedAt: data.updated_at };
+
+    const fresh = await supabase
+      .from("tournaments")
+      .select("document, updated_at")
+      .eq("id", row.id)
+      .maybeSingle();
+    const loaded = fresh.data
+      ? tournamentEventFromDocument(fresh.data.document)
+      : null;
+    if (!loaded || !fresh.data?.updated_at) {
+      return { event: next, updatedAt: currentUpdatedAt };
+    }
+    currentEvent = loaded;
+    currentUpdatedAt = fresh.data.updated_at;
   }
+
   return {
-    event: applyVenueCourtCount(loaded, count),
-    updatedAt: fresh.data.updated_at,
+    event: applyVenueCourtCount(currentEvent, count),
+    updatedAt: currentUpdatedAt,
   };
 }
 

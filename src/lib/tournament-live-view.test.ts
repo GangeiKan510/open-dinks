@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isLiveView,
   liveTeamsTabLabel,
+  resolveDeskCategoryId,
   resolveLiveView,
 } from "@/lib/tournament-live-view";
 
@@ -26,6 +27,19 @@ describe("liveTeamsTabLabel", () => {
   it("names the tab Teams for doubles and Players for singles", () => {
     expect(liveTeamsTabLabel("doubles")).toBe("Teams");
     expect(liveTeamsTabLabel("singles")).toBe("Players");
+  });
+});
+
+describe("resolveDeskCategoryId", () => {
+  it("keeps this screen on its category when the draw updates", () => {
+    expect(resolveDeskCategoryId(["open", "mixed"], "mixed", "open")).toBe(
+      "mixed",
+    );
+  });
+
+  it("falls back when the selected category was removed", () => {
+    expect(resolveDeskCategoryId(["open"], "mixed", "open")).toBe("open");
+    expect(resolveDeskCategoryId(["mixed"], "gone", "also-gone")).toBe("mixed");
   });
 });
 
