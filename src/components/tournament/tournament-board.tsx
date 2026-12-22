@@ -1,11 +1,12 @@
 "use client";
 
-import { QrCode } from "lucide-react";
+import { QrCode, Trophy } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SessionQr } from "@/components/session/session-qr";
 import { DrawGuide } from "@/components/tournament/draw-guide";
 import { TeamProfileDialog } from "@/components/tournament/team-profile";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   bracketChampion,
@@ -16,16 +17,19 @@ import {
   groupStandings,
   isSponsorLogoUrl,
   isThirdPlaceMatch,
+  liveServeMark,
   matchWinnerId,
   wildcardTeamIds,
   pointsToWin,
   roundLabel,
+  searchTournamentPlayers,
   SPONSOR_TIER_LABELS,
   SPONSOR_TIERS,
   type SponsorTier,
   stageProgress,
   teamName,
   upcomingMatches,
+  type PlayerSearchHit,
   type TournamentEvent,
   type TournamentMatch,
   type TournamentSponsor,
@@ -53,6 +57,17 @@ export function TournamentBoard({
   const [courtCategoryId, setCourtCategoryId] = useState<string | null>(null);
   const [showScoreboardQr, setShowScoreboardQr] = useState(false);
   const [scoreboardUrl, setScoreboardUrl] = useState<string | null>(null);
+  const [playerQuery, setPlayerQuery] = useState("");
+  const [foundTeam, setFoundTeam] = useState<{
+    categoryId: string;
+    teamId: string;
+  } | null>(null);
+  const playerHits = searchTournamentPlayers(event, playerQuery);
+  const foundCategory = foundTeam
+    ? (event.categories.find(
+        (category) => category.id === foundTeam.categoryId,
+      ) ?? null)
+    : null;
 
   useEffect(() => {
     if (!isSupabaseConfigured()) return;
@@ -150,7 +165,7 @@ export function TournamentBoard({
             </p>
             <DrawGuide />
           </div>
-          <div className="flex flex-col items-end gap-2 text-right text-sm text-white/60">
+          <div className="flex w-full flex-col items-start gap-2 text-left text-sm text-white/60 md:w-auto md:items-end md:text-right">
             <div>
               {playing.length === 0 ? "Draw not built" : "Categories live"}
             </div>
@@ -197,6 +212,24 @@ export function TournamentBoard({
               <p className="break-all text-xs text-white/50">{scoreboardUrl}</p>
             </div>
           </section>
+        ) : null}
+
+        <PlayerSearch
+          query={playerQuery}
+          hits={playerHits}
+          onQuery={setPlayerQuery}
+          onPick={(hit) =>
+            setFoundTeam({ categoryId: hit.categoryId, teamId: hit.teamId })
+          }
+        />
+        {foundCategory && foundTeam ? (
+          <TeamProfileDialog
+            state={foundCategory}
+            teamId={foundTeam.teamId}
+            onOpenChange={(open) => {
+              if (!open) setFoundTeam(null);
+            }}
+          />
         ) : null}
 
         {clubs.length > 0 ? <ClubWins rows={clubs} /> : null}
@@ -284,6 +317,10 @@ export function TournamentBoard({
                       {champion ? (
                         <p className="font-[family-name:var(--font-display)] text-3xl text-[var(--highlight)] md:text-5xl">
                           {champion.name} won {displayDivision(category)}
+                          <Trophy
+                            className="ml-3 inline-block h-8 w-8 align-middle text-[#e4c36a] md:h-12 md:w-12"
+                            aria-hidden
+                          />
                         </p>
                       ) : null}
                       {category.phase === "bracket" ? (
@@ -597,6 +634,7 @@ function CourtTile({
 }) {
   const group = state.groups.find((item) => item.id === match.groupId);
   const live = !queued && match.live?.serving ? match.live : null;
+  const serveMark = live ? liveServeMark(state.format, live) : null;
   const onCourt = !queued;
   return (
     <article
@@ -614,15 +652,14 @@ function CourtTile({
               : "text-white/45"
           }
         >
-          {onCourt ? (
-            <span
-              className="h-2 w-2 shrink-0 rounded-full bg-[var(--highlight)]"
-              aria-hidden
-            />
-          ) : null}
           {queued
             ? queueLabel(queuePosition, match.number)
             : `Court ${match.courtNumber}`}
+          {onCourt ? (
+            <span className="rounded-full border border-[var(--highlight)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em]">
+              Live
+            </span>
+          ) : null}
         </span>
         <span className="truncate text-white/50">
           {displayDivision(state)}
@@ -635,11 +672,15 @@ function CourtTile({
       <ScoreLine
         name={teamName(state, match.teamAId)}
         score={live ? live.scoreA : null}
+        serveMark={live?.serving === "a" ? serveMark : null}
+        serveSlot={live != null}
         prominent={onCourt}
       />
       <ScoreLine
         name={teamName(state, match.teamBId)}
         score={live ? live.scoreB : null}
+        serveMark={live?.serving === "b" ? serveMark : null}
+        serveSlot={live != null}
         muted={!onCourt}
         prominent={onCourt}
       />
@@ -678,23 +719,27 @@ function ordinal(value: number): string {
 function ScoreLine({
   name,
   score,
+  serveMark = null,
+  serveSlot = false,
   muted = false,
   prominent = false,
 }: {
   name: string;
   score: number | null;
+  serveMark?: { dots: 1 | 2; label: string } | null;
+  serveSlot?: boolean;
   muted?: boolean;
   prominent?: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 py-0.5">
+    <div className="flex items-center gap-3 py-0.5">
       <span
         className={
           prominent
-            ? "min-w-0 truncate text-xl font-medium text-white"
+            ? "min-w-0 flex-1 truncate text-xl font-medium text-white"
             : muted
-              ? "min-w-0 truncate text-lg text-white/55"
-              : "min-w-0 truncate text-lg"
+              ? "min-w-0 flex-1 truncate text-lg text-white/55"
+              : "min-w-0 flex-1 truncate text-lg"
         }
       >
         {name}
@@ -702,6 +747,24 @@ function ScoreLine({
       {score != null ? (
         <span className="shrink-0 font-[family-name:var(--font-display)] text-4xl leading-none tabular-nums text-[var(--highlight)]">
           {score}
+        </span>
+      ) : null}
+      {serveSlot ? (
+        <span
+          className="flex h-8 w-2 shrink-0 flex-col items-center justify-center gap-1"
+          role={serveMark ? "img" : undefined}
+          aria-label={serveMark?.label}
+          aria-hidden={serveMark ? undefined : true}
+        >
+          {serveMark
+            ? Array.from({ length: serveMark.dots }, (_, index) => (
+                <span
+                  key={index}
+                  className="h-2 w-2 rounded-full bg-[var(--highlight)]"
+                  aria-hidden
+                />
+              ))
+            : null}
         </span>
       ) : null}
     </div>
@@ -927,6 +990,117 @@ function BoardBracketMatch({
         />
       </div>
     </article>
+  );
+}
+
+const PLAYER_SEARCH_LIMIT = 8;
+
+function PlayerSearch({
+  query,
+  hits,
+  onQuery,
+  onPick,
+}: {
+  query: string;
+  hits: PlayerSearchHit[];
+  onQuery: (query: string) => void;
+  onPick: (hit: PlayerSearchHit) => void;
+}) {
+  const rootRef = useRef<HTMLElement>(null);
+  const [listOpen, setListOpen] = useState(false);
+  const trimmed = query.trim();
+  const shown = hits.slice(0, PLAYER_SEARCH_LIMIT);
+  const showList = listOpen && trimmed.length > 0;
+
+  useEffect(() => {
+    if (!showList) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setListOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setListOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showList]);
+
+  return (
+    <section ref={rootRef} className="relative z-20">
+      <label className="sr-only" htmlFor="player-search">
+        Search a player
+      </label>
+      <Input
+        id="player-search"
+        value={query}
+        onChange={(event) => {
+          onQuery(event.target.value);
+          setListOpen(true);
+        }}
+        onFocus={() => {
+          if (query.trim()) setListOpen(true);
+        }}
+        placeholder="Search a player"
+        autoComplete="off"
+        role="combobox"
+        aria-expanded={showList}
+        aria-controls="player-search-results"
+        aria-autocomplete="list"
+        className="h-11 border-white/15 bg-white/5 text-base text-[var(--paper)] placeholder:text-white/40"
+      />
+      {showList ? (
+        <div
+          id="player-search-results"
+          className="absolute top-full right-0 left-0 z-20 mt-2 overflow-hidden rounded-2xl border border-white/10 bg-[var(--ink)] shadow-lg"
+        >
+          {hits.length === 0 ? (
+            <p className="px-4 py-3 text-sm text-white/60">
+              No player with that name.
+            </p>
+          ) : (
+            <ul
+              role="listbox"
+              className="max-h-64 divide-y divide-white/10 overflow-y-auto"
+            >
+              {shown.map((hit, index) => (
+                <li
+                  key={`${hit.categoryId}:${hit.teamId}:${index}`}
+                  role="option"
+                  aria-selected={false}
+                >
+                  <button
+                    type="button"
+                    className="flex w-full flex-col items-start gap-0.5 px-4 py-3 text-left hover:bg-white/5"
+                    onClick={() => {
+                      onPick(hit);
+                      setListOpen(false);
+                    }}
+                  >
+                    <span className="text-base text-[var(--paper)]">
+                      {hit.playerName}
+                    </span>
+                    <span className="text-sm text-white/50">
+                      {hit.teamName} · {hit.division}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {hits.length > PLAYER_SEARCH_LIMIT ? (
+            <p className="border-t border-white/10 px-4 py-2 text-sm text-white/50">
+              {hits.length - PLAYER_SEARCH_LIMIT} more. Keep typing to narrow
+              the list.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
   );
 }
 
