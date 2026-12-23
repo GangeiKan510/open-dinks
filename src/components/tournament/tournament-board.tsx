@@ -1,6 +1,6 @@
 "use client";
 
-import { QrCode, Trophy } from "lucide-react";
+import { QrCode } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SessionQr } from "@/components/session/session-qr";
 import { DrawGuide } from "@/components/tournament/draw-guide";
@@ -19,6 +19,7 @@ import {
   isThirdPlaceMatch,
   liveServeMark,
   matchWinnerId,
+  podiumMedal,
   wildcardTeamIds,
   pointsToWin,
   roundLabel,
@@ -36,6 +37,7 @@ import {
   type TournamentState,
 } from "@/engine/tournament";
 import { PRODUCT_NAME } from "@/lib/facility";
+import { PODIUM_MEDAL_MARK } from "@/lib/podium-medal";
 import { scoreboardQrDownloadName } from "@/lib/scoreboard-qr";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { tournamentEventFromDocument } from "@/lib/tournament-document";
@@ -317,10 +319,12 @@ export function TournamentBoard({
                       {champion ? (
                         <p className="font-[family-name:var(--font-display)] text-3xl text-[var(--highlight)] md:text-5xl">
                           {champion.name} won {displayDivision(category)}
-                          <Trophy
-                            className="ml-3 inline-block h-8 w-8 align-middle text-[#e4c36a] md:h-12 md:w-12"
+                          <span
+                            className="ml-3 inline-block align-middle text-[1.75rem] leading-none md:text-[2.75rem]"
                             aria-hidden
-                          />
+                          >
+                            🏆
+                          </span>
                         </p>
                       ) : null}
                       {category.phase === "bracket" ? (
@@ -980,6 +984,7 @@ function BoardBracketMatch({
           won={winnerId != null && winnerId === match.teamAId}
           decided={winnerId != null}
           pending={!match.teamAId}
+          medal={podiumMedal(state, match, match.teamAId)}
         />
         <BoardSide
           name={teamName(state, match.teamBId)}
@@ -987,6 +992,7 @@ function BoardBracketMatch({
           won={winnerId != null && winnerId === match.teamBId}
           decided={winnerId != null}
           pending={!match.teamBId}
+          medal={podiumMedal(state, match, match.teamBId)}
         />
       </div>
     </article>
@@ -1110,30 +1116,42 @@ function BoardSide({
   won = false,
   decided = false,
   pending = false,
+  medal = null,
 }: {
   name: string;
   scores: number[];
   won?: boolean;
   decided?: boolean;
   pending?: boolean;
+  medal?: ReturnType<typeof podiumMedal>;
 }) {
+  const mark = medal ? PODIUM_MEDAL_MARK[medal] : null;
   return (
     <div
       className={cn(
         "flex items-center justify-between gap-3 rounded-xl px-2.5 py-2",
         won && "bg-[var(--highlight)]/15",
-        decided && !won && "opacity-55",
       )}
     >
-      <span
-        className={cn(
-          "min-w-0 truncate text-base",
-          won && "font-semibold text-[var(--highlight)]",
-          pending && "text-white/35",
-          decided && !won && "text-white/70",
-        )}
-      >
-        {name}
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span
+          className={cn(
+            "min-w-0 truncate text-base",
+            won && "font-semibold text-[var(--highlight)]",
+            pending && "text-white/35",
+            decided && !won && "text-white/70 opacity-55",
+          )}
+        >
+          {name}
+        </span>
+        {mark ? (
+          <span
+            className="shrink-0 text-lg leading-none"
+            aria-label={mark.label}
+          >
+            {mark.emoji}
+          </span>
+        ) : null}
       </span>
       {scores.length > 0 ? (
         <span
@@ -1142,6 +1160,7 @@ function BoardSide({
             won
               ? "font-[family-name:var(--font-display)] text-2xl leading-none text-[var(--highlight)]"
               : "text-sm text-white/55",
+            decided && !won && "opacity-55",
           )}
         >
           {scores.join(" · ")}
