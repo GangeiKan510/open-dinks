@@ -245,10 +245,20 @@ export function TournamentDirector({
         }
         if (recordSaved(result.event, result.updatedAt)) {
           const follow = followDirectorSave(
-            base,
+            next,
             result.event,
             pendingEventRef.current,
           );
+          if (!follow.ok) {
+            pendingEventRef.current = null;
+            pendingBaseRef.current = null;
+            showEvent(result.event);
+            setError(
+              "Scores changed on another court. Reloaded the latest tournament.",
+            );
+            settle(false);
+            return;
+          }
           pendingEventRef.current = follow.pending;
           pendingBaseRef.current = follow.pendingBase;
           showEvent(follow.display);

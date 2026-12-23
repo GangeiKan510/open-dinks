@@ -9,6 +9,7 @@ import {
   reportMatchScore,
   setCategoryFormat,
   setDrawSettings,
+  swapMatches,
   type TournamentEvent,
   type TournamentMatch,
 } from "@/engine/tournament";
@@ -84,6 +85,7 @@ describe("followDirectorSave", () => {
   it("shows the saved tournament when nothing newer is waiting", () => {
     const saved = setupEvent("doubles");
     expect(followDirectorSave(saved, saved, null)).toEqual({
+      ok: true,
       display: saved,
       pendingBase: null,
       pending: null,
@@ -92,36 +94,39 @@ describe("followDirectorSave", () => {
 
   it("keeps a newer setup edit on screen and rebases it onto the save that landed", () => {
     const base = setupEvent("doubles");
-    const saved = commitCategory(
+    const inFlight = commitCategory(
       base,
       base.activeCategoryId,
       setCategoryFormat(base.categories[0]!, "singles"),
     );
     const pending = base;
 
-    const follow = followDirectorSave(base, saved, pending);
+    const follow = followDirectorSave(inFlight, inFlight, pending);
+    expect(follow.ok).toBe(true);
+    if (!follow.ok) return;
     expect(follow.display.categories[0]!.format).toBe("doubles");
-    expect(follow.pendingBase).toEqual(saved);
+    expect(follow.pendingBase).toEqual(inFlight);
     expect(follow.pending?.categories[0]!.format).toBe("doubles");
   });
 
   it("keeps an umpire score that landed while a newer desk edit was waiting", () => {
     const base = drawnEvent();
     const team = base.categories[0]!.teams[0]!;
-    const saved = withLiveScore(
-      commitCategory(
-        base,
-        base.activeCategoryId,
-        renameTeam(base.categories[0]!, team.id, "Ada Cruz", "Bea Santos"),
-      ),
+    const inFlight = commitCategory(
+      base,
+      base.activeCategoryId,
+      renameTeam(base.categories[0]!, team.id, "Ada Cruz", "Bea Santos"),
     );
+    const saved = withLiveScore(inFlight);
     const pending = commitCategory(
       base,
       base.activeCategoryId,
       renameTeam(base.categories[0]!, team.id, "Ada Lim", "Bea Ong"),
     );
 
-    const follow = followDirectorSave(base, saved, pending);
+    const follow = followDirectorSave(inFlight, saved, pending);
+    expect(follow.ok).toBe(true);
+    if (!follow.ok) return;
     expect(follow.display.categories[0]!.teams[0]!.name).toBe(
       "Ada Lim / Bea Ong",
     );
@@ -140,12 +145,63 @@ describe("followDirectorSave", () => {
     );
 
     const follow = followDirectorSave(base, saved, pending);
+    expect(follow.ok).toBe(true);
+    if (!follow.ok) return;
     expect(
       follow.display.categories[0]!.matches.find(
         (match) => match.id === reported.id,
       )?.status,
     ).toBe("reported");
     expect(follow.display.categories[0]!.matches[0]!.live?.scoreA).toBe(8);
+  });
+
+  it("keeps an umpire score on a match the desk swapped during the save", () => {
+    const base = drawnEvent();
+    const swappable = base.categories[0]!.matches.filter(
+      (match) => match.status === "unreported",
+    );
+    expect(swappable.length).toBeGreaterThanOrEqual(2);
+    const pending = commitCategory(
+      base,
+      base.activeCategoryId,
+      swapMatches(base.categories[0]!, swappable[0]!.id, swappable[1]!.id),
+    );
+    const saved = withLiveScore(base);
+
+    const follow = followDirectorSave(base, saved, pending);
+    expect(follow.ok).toBe(true);
+    if (!follow.ok) return;
+    expect(follow.display.categories[0]!.matches[0]!.live?.scoreA).toBe(8);
+    expect(
+      follow.display.categories[0]!.matches.find(
+        (match) => match.id === swappable[0]!.id,
+      )?.queueOrder,
+    ).toBe(swappable[1]!.queueOrder);
+  });
+
+  it("keeps another device play-to change the waiting edit did not touch", () => {
+    const base = setupEvent("singles");
+    const inFlight = commitCategory(
+      base,
+      base.activeCategoryId,
+      setDrawSettings(base.categories[0]!, { knockoutFill: "wildcard" }),
+    );
+    const saved = commitCategory(
+      inFlight,
+      inFlight.activeCategoryId,
+      setDrawSettings(inFlight.categories[0]!, { pointsToQuarters: 15 }),
+    );
+    const pending = commitCategory(
+      inFlight,
+      inFlight.activeCategoryId,
+      setDrawSettings(inFlight.categories[0]!, { knockoutFill: "bye" }),
+    );
+
+    const follow = followDirectorSave(inFlight, saved, pending);
+    expect(follow.ok).toBe(true);
+    if (!follow.ok) return;
+    expect(follow.display.categories[0]!.knockoutFill).toBe("bye");
+    expect(follow.display.categories[0]!.pointsToQuarters).toBe(15);
   });
 });
 
