@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   setCourtCountAction,
@@ -56,6 +56,11 @@ export function FacilitySettings({
   const [open24Hours, setOpen24Hours] = useState(() =>
     is24HourBooking(bookingHours),
   );
+
+  useEffect(() => {
+    if (window.location.hash !== "#courts") return;
+    document.getElementById("courts")?.scrollIntoView({ block: "start" });
+  }, []);
 
   const activeBusyKey = pending ? busyKey : null;
 
@@ -173,7 +178,10 @@ export function FacilitySettings({
           </form>
         </section>
 
-        <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+        <section
+          id="courts"
+          className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"
+        >
           <h2 className="mb-1 font-semibold">Courts</h2>
           <p className="mb-4 text-sm text-[var(--muted)]">
             Set how many courts you run. Courts are added and removed from the
