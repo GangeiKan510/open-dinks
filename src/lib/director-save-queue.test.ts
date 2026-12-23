@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  addTeam,
   commitCategory,
   createTournament,
   createTournamentEvent,
+  generateGroups,
+  renameTeam,
+  reportMatchScore,
   setCategoryFormat,
   setDrawSettings,
+  type TournamentEvent,
+  type TournamentMatch,
 } from "@/engine/tournament";
 import { mergeDirectorSave } from "@/lib/director-merge";
 import { followDirectorSave } from "@/lib/director-save-queue";
@@ -21,27 +27,125 @@ function setupEvent(format: "doubles" | "singles" = "singles") {
   };
 }
 
+function liveScore(
+  match: TournamentMatch,
+  scoreA: number,
+  scoreB: number,
+): TournamentMatch {
+  return {
+    ...match,
+    live: {
+      gameIndex: 0,
+      scoreA,
+      scoreB,
+      serving: "a",
+      server: 1,
+      past: [],
+      firstServerA: 0,
+      firstServerB: 0,
+      umpireName: "Kai",
+      umpireId: "phone-1",
+    },
+  };
+}
+
+function drawnEvent(): TournamentEvent {
+  let state = createTournament({ division: "Open" });
+  state = addTeam(state, "Ada", "Bea");
+  state = addTeam(state, "Cara", "Dia");
+  state = addTeam(state, "Eve", "Fay");
+  state = addTeam(state, "Gia", "Hope");
+  state = generateGroups(state);
+  return {
+    ...createTournamentEvent({ division: "Open" }),
+    categories: [state],
+    activeCategoryId: state.id,
+  };
+}
+
+function withLiveScore(event: TournamentEvent, scoreA = 8): TournamentEvent {
+  const match = event.categories[0]!.matches[0]!;
+  return {
+    ...event,
+    categories: event.categories.map((category, index) =>
+      index === 0
+        ? {
+            ...category,
+            matches: category.matches.map((item) =>
+              item.id === match.id ? liveScore(item, scoreA, 3) : item,
+            ),
+          }
+        : category,
+    ),
+  };
+}
+
 describe("followDirectorSave", () => {
   it("shows the saved tournament when nothing newer is waiting", () => {
     const saved = setupEvent("doubles");
-    expect(followDirectorSave(saved, null)).toEqual({
+    expect(followDirectorSave(saved, saved, null)).toEqual({
       display: saved,
       pendingBase: null,
+      pending: null,
     });
   });
 
   it("keeps a newer setup edit on screen and rebases it onto the save that landed", () => {
-    const saved = setupEvent("doubles");
+    const base = setupEvent("doubles");
+    const saved = commitCategory(
+      base,
+      base.activeCategoryId,
+      setCategoryFormat(base.categories[0]!, "singles"),
+    );
+    const pending = base;
+
+    const follow = followDirectorSave(base, saved, pending);
+    expect(follow.display.categories[0]!.format).toBe("doubles");
+    expect(follow.pendingBase).toEqual(saved);
+    expect(follow.pending?.categories[0]!.format).toBe("doubles");
+  });
+
+  it("keeps an umpire score that landed while a newer desk edit was waiting", () => {
+    const base = drawnEvent();
+    const team = base.categories[0]!.teams[0]!;
+    const saved = withLiveScore(
+      commitCategory(
+        base,
+        base.activeCategoryId,
+        renameTeam(base.categories[0]!, team.id, "Ada Cruz", "Bea Santos"),
+      ),
+    );
     const pending = commitCategory(
-      saved,
-      saved.activeCategoryId,
-      setCategoryFormat(saved.categories[0]!, "singles"),
+      base,
+      base.activeCategoryId,
+      renameTeam(base.categories[0]!, team.id, "Ada Lim", "Bea Ong"),
     );
 
-    expect(followDirectorSave(saved, pending)).toEqual({
-      display: pending,
-      pendingBase: saved,
-    });
+    const follow = followDirectorSave(base, saved, pending);
+    expect(follow.display.categories[0]!.teams[0]!.name).toBe(
+      "Ada Lim / Bea Ong",
+    );
+    expect(follow.display.categories[0]!.matches[0]!.live?.scoreA).toBe(8);
+    expect(follow.pending?.categories[0]!.matches[0]!.live?.scoreA).toBe(8);
+  });
+
+  it("keeps a desk score entered while the previous save was in flight", () => {
+    const base = drawnEvent();
+    const reported = base.categories[0]!.matches[1]!;
+    const saved = withLiveScore(base);
+    const pending = commitCategory(
+      base,
+      base.activeCategoryId,
+      reportMatchScore(base.categories[0]!, reported.id, [{ a: 11, b: 5 }]),
+    );
+
+    const follow = followDirectorSave(base, saved, pending);
+    expect(
+      follow.display.categories[0]!.matches.find(
+        (match) => match.id === reported.id,
+      )?.status,
+    ).toBe("reported");
+    expect(follow.display.categories[0]!.matches[0]!.live?.scoreA).toBe(8);
   });
 });
 
@@ -96,5 +200,29 @@ describe("setup merge after an in-flight save", () => {
     expect(merged.ok).toBe(true);
     if (!merged.ok) return;
     expect(merged.event.categories[0]!.knockoutFill).toBe("bye");
+  });
+
+  it("drops a live score when a stale pending document is merged from the saved row", () => {
+    const base = drawnEvent();
+    const team = base.categories[0]!.teams[0]!;
+    const saved = withLiveScore(
+      commitCategory(
+        base,
+        base.activeCategoryId,
+        renameTeam(base.categories[0]!, team.id, "Ada Cruz", "Bea Santos"),
+      ),
+    );
+    const stalePending = commitCategory(
+      base,
+      base.activeCategoryId,
+      renameTeam(base.categories[0]!, team.id, "Ada Lim", "Bea Ong"),
+    );
+
+    const merged = mergeDirectorSave(saved, stalePending, saved);
+    expect(merged.ok).toBe(true);
+    if (!merged.ok) return;
+    expect(
+      merged.event.categories[0]!.matches[0]!.live?.scoreA,
+    ).toBeUndefined();
   });
 });

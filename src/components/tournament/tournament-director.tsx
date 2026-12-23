@@ -245,12 +245,12 @@ export function TournamentDirector({
         }
         if (recordSaved(result.event, result.updatedAt)) {
           const follow = followDirectorSave(
+            base,
             result.event,
             pendingEventRef.current,
           );
-          if (follow.pendingBase) {
-            pendingBaseRef.current = follow.pendingBase;
-          }
+          pendingEventRef.current = follow.pending;
+          pendingBaseRef.current = follow.pendingBase;
           showEvent(follow.display);
         }
         setError(null);
