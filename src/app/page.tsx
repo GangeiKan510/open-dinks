@@ -10,6 +10,7 @@ import { PendingLink } from "@/components/pending-link";
 import { Button } from "@/components/ui/button";
 import { isSupabaseConfigured, siteUrl } from "@/lib/env";
 import { PRODUCT_NAME } from "@/lib/facility";
+import { SOCIAL_LINKS } from "@/lib/social-links";
 import {
   jsonLdScript,
   SITE_DESCRIPTION,
@@ -448,7 +449,7 @@ export default async function HomePage() {
       </div>
 
       <footer className="border-t border-[var(--border)]">
-        <div className="mx-auto grid max-w-6xl gap-10 px-6 py-12 sm:grid-cols-2 md:grid-cols-4">
+        <div className="mx-auto grid max-w-6xl gap-10 px-6 py-12 sm:grid-cols-2 md:grid-cols-5">
           <div className="space-y-3 sm:col-span-2">
             <div
               className="brand-mark brand-mark-nav"
@@ -493,6 +494,20 @@ export default async function HomePage() {
             >
               Reviews
             </a>
+          </div>
+          <div className="space-y-2 text-sm">
+            <p className="font-medium text-[var(--foreground)]">Socials</p>
+            {SOCIAL_LINKS.map((link) => (
+              <a
+                key={link.id}
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block text-[var(--muted)] hover:text-[var(--foreground)]"
+              >
+                {link.label}
+              </a>
+            ))}
           </div>
         </div>
       </footer>

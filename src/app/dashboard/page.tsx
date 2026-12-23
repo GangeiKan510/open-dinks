@@ -142,7 +142,7 @@ function OpenPlayPaused({
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ billing?: string; plans?: string }>;
+  searchParams?: Promise<{ billing?: string; plans?: string; tab?: string }>;
 }) {
   if (!isSupabaseConfigured()) {
     return (
@@ -608,6 +608,7 @@ export default async function DashboardPage({
         </dl>
 
         <DashboardTabs
+          initialTab={(await searchParams)?.tab}
           showOpenPlay={catalog.openPlay}
           showBooking={catalog.booking}
           pendingRequestCount={pendingRequests.length}

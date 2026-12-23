@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PRODUCT_NAME } from "@/lib/facility";
+import { SOCIAL_LINKS } from "@/lib/social-links";
 
 /** Homepage title. Other pages keep the short "Page · Picklrz" template. */
 export const SITE_TITLE = "Picklrz — open play, tournaments, and court hours";
@@ -22,6 +23,7 @@ export function siteJsonLd(url: string) {
         name: PRODUCT_NAME,
         url,
         description: SITE_DESCRIPTION,
+        sameAs: SOCIAL_LINKS.map((link) => link.href),
       },
       {
         "@type": "SoftwareApplication",

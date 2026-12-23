@@ -14,6 +14,9 @@ describe("search metadata", () => {
     const script = jsonLdScript(siteJsonLd("https://picklrz.example"));
     expect(script).toContain('"name":"Picklrz"');
     expect(script).toContain("https://picklrz.example");
+    expect(script).toContain(
+      "https://www.facebook.com/profile.php?id=61596753304909",
+    );
     expect(script).not.toContain("<");
     expect(jsonLdScript({ note: "</script><script>" })).not.toContain("<");
   });
