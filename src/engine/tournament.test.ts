@@ -35,6 +35,7 @@ import {
   bracketColumns,
   canUndoDraw,
   isThirdPlaceMatch,
+  podiumMedal,
   liveServeMark,
   undoUnscoredDraw,
   upcomingMatches,
@@ -1385,6 +1386,89 @@ describe("tournament bracket", () => {
     expect(
       loaded.matches.find((match) => match.id === scoredFinal.id)?.games,
     ).toEqual(scoredFinal.games);
+  });
+
+  it("gives gold and silver after the final, and bronze after third place", () => {
+    let state = knockout(4);
+    const semis = state.matches
+      .filter((match) => match.stage === "bracket" && match.round === 1)
+      .sort((a, b) => a.slot - b.slot);
+    const final = () =>
+      state.matches.find(
+        (match) =>
+          match.stage === "bracket" &&
+          match.round === 2 &&
+          !isThirdPlaceMatch(match),
+      )!;
+    const third = () => state.matches.find(isThirdPlaceMatch)!;
+
+    expect(podiumMedal(state, final(), final().teamAId)).toBeNull();
+    expect(podiumMedal(state, third(), third().teamAId)).toBeNull();
+
+    state = reportMatchScore(state, semis[0]!.id, [{ a: 15, b: 8 }]);
+    state = reportMatchScore(state, semis[1]!.id, [{ a: 15, b: 6 }]);
+    expect(podiumMedal(state, semis[0]!, semis[0]!.teamAId)).toBeNull();
+    expect(podiumMedal(state, semis[0]!, semis[0]!.teamBId)).toBeNull();
+    expect(podiumMedal(state, final(), final().teamAId)).toBeNull();
+
+    state = reportMatchScore(state, final().id, [{ a: 15, b: 12 }]);
+    const goldId = matchWinnerId(final());
+    const silverId =
+      goldId === final().teamAId ? final().teamBId : final().teamAId;
+    expect(podiumMedal(state, final(), goldId)).toBe("gold");
+    expect(podiumMedal(state, final(), silverId)).toBe("silver");
+    expect(podiumMedal(state, third(), third().teamAId)).toBeNull();
+
+    state = reportMatchScore(state, third().id, [{ a: 15, b: 10 }]);
+    const bronzeId = matchWinnerId(third());
+    const fourthId =
+      bronzeId === third().teamAId ? third().teamBId : third().teamAId;
+    expect(podiumMedal(state, third(), bronzeId)).toBe("bronze");
+    expect(podiumMedal(state, third(), fourthId)).toBeNull();
+    expect(podiumMedal(state, final(), goldId)).toBe("gold");
+    expect(podiumMedal(state, final(), null)).toBeNull();
+  });
+
+  it("clears podium medals when the final score is cleared", () => {
+    let state = knockout(4);
+    const semis = state.matches.filter(
+      (match) => match.stage === "bracket" && match.round === 1,
+    );
+    for (const semi of semis) {
+      state = reportMatchScore(state, semi.id, [{ a: 15, b: 4 }]);
+    }
+    const final = state.matches.find(
+      (match) =>
+        match.stage === "bracket" &&
+        match.round === 2 &&
+        !isThirdPlaceMatch(match),
+    )!;
+    state = reportMatchScore(state, final.id, [{ a: 15, b: 9 }]);
+    const scored = state.matches.find((match) => match.id === final.id)!;
+    expect(podiumMedal(state, scored, matchWinnerId(scored))).toBe("gold");
+
+    state = clearMatchScore(state, final.id);
+    const cleared = state.matches.find((match) => match.id === final.id)!;
+    expect(podiumMedal(state, cleared, cleared.teamAId)).toBeNull();
+    expect(podiumMedal(state, cleared, cleared.teamBId)).toBeNull();
+  });
+
+  it("skips bronze when a semifinal is a bye", () => {
+    let state = knockout(3);
+    const playable = state.matches.find(
+      (match) =>
+        match.stage === "bracket" &&
+        match.round === 1 &&
+        match.status === "unreported",
+    )!;
+    state = reportMatchScore(state, playable.id, [{ a: 15, b: 5 }]);
+    const final = state.matches.find(
+      (match) => match.stage === "bracket" && match.round === 2,
+    )!;
+    state = reportMatchScore(state, final.id, [{ a: 15, b: 8 }]);
+    const scored = state.matches.find((match) => match.id === final.id)!;
+    expect(state.matches.some(isThirdPlaceMatch)).toBe(false);
+    expect(podiumMedal(state, scored, matchWinnerId(scored))).toBe("gold");
   });
 });
 

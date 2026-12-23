@@ -2497,6 +2497,28 @@ export function bracketChampion(state: TournamentState): TournamentTeam | null {
   return state.teams.find((team) => team.id === winnerId) ?? null;
 }
 
+export type PodiumMedal = "gold" | "silver" | "bronze";
+
+/** Gold and silver after the final is reported. Bronze after third place is reported. */
+export function podiumMedal(
+  state: TournamentState,
+  match: TournamentMatch,
+  teamId: string | null | undefined,
+): PodiumMedal | null {
+  if (!teamId || match.status !== "reported") return null;
+  if (teamId !== match.teamAId && teamId !== match.teamBId) return null;
+  const winnerId = matchWinnerId(match);
+  if (!winnerId) return null;
+
+  if (isThirdPlaceMatch(match)) {
+    return winnerId === teamId ? "bronze" : null;
+  }
+
+  const final = championshipMatch(state.matches);
+  if (!final || final.id !== match.id) return null;
+  return winnerId === teamId ? "gold" : "silver";
+}
+
 export function displayTournamentName(state: TournamentState): string {
   return state.name.trim() || "Club tournament";
 }
