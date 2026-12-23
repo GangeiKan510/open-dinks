@@ -13,6 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { BookingsManagerProps } from "@/components/venue/bookings-manager";
 import type { FacilitySettingsProps } from "@/components/venue/facility-settings";
+import { dashboardTabFromSearch, type DashboardTab } from "@/lib/dashboard-tab";
 
 const BookingsManager = dynamic(
   () =>
@@ -57,6 +58,7 @@ export type DashboardTabsProps = {
   pendingPaymentCount: number;
   settings: FacilitySettingsProps | null;
   settingsFallback?: ReactNode;
+  initialTab?: string;
 };
 
 /**
@@ -75,15 +77,23 @@ export function DashboardTabs({
   pendingPaymentCount,
   settings,
   settingsFallback,
+  initialTab,
 }: DashboardTabsProps) {
-  const [tab, setTab] = useState(
-    showOpenPlay ? "play" : showBooking ? "bookings" : "settings",
+  const [tab, setTab] = useState<DashboardTab>(() =>
+    dashboardTabFromSearch(initialTab, showOpenPlay, showBooking),
   );
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection>("general");
 
   return (
-    <Tabs value={tab} onValueChange={setTab}>
+    <Tabs
+      value={tab}
+      onValueChange={(value) => {
+        if (value === "play" || value === "bookings" || value === "settings") {
+          setTab(value);
+        }
+      }}
+    >
       <TabsList aria-label="Facility sections">
         {showOpenPlay ? (
           <TabsTrigger value="play">

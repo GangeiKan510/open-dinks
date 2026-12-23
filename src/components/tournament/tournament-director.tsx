@@ -20,6 +20,7 @@ import {
   TriangleAlert,
   Trophy,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   activeCategory,
   addCategory,
@@ -84,6 +85,7 @@ import { SessionQr } from "@/components/session/session-qr";
 import { SeedOrder } from "@/components/tournament/seed-order";
 import { StandingsTable } from "@/components/tournament/standings-table";
 import { UmpirePaySheet } from "@/components/tournament/umpire-pay-sheet";
+import { DASHBOARD_SETTINGS_HREF } from "@/lib/dashboard-tab";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -99,6 +101,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { bracketBuildNotice } from "@/lib/entitlements";
 import { PRODUCT_NAME } from "@/lib/facility";
 import { deleteSponsorLogo, uploadSponsorLogo } from "@/lib/sponsor-logo";
+import { followDirectorSave } from "@/lib/director-save-queue";
 import { saveDirectorMerge } from "@/lib/tournament-client";
 import { isNewerTimestamp } from "@/lib/umpire-patches";
 import {
@@ -139,6 +142,7 @@ export function TournamentDirector({
   bracketDates: string;
 }) {
   const [event, setEvent] = useState(initialEvent);
+  const eventRef = useRef(initialEvent);
   const savedRef = useRef(initialEvent);
   const pendingRef = useRef(0);
   const pendingEventRef = useRef<TournamentEvent | null>(null);
@@ -167,15 +171,8 @@ export function TournamentDirector({
   );
   const view = resolveLiveView(state.phase, picked);
 
-  const adopt = useCallback((next: TournamentEvent, updatedAt: string) => {
-    if (
-      updatedAtRef.current &&
-      !isNewerTimestamp(updatedAt, updatedAtRef.current)
-    ) {
-      return;
-    }
-    updatedAtRef.current = updatedAt;
-    savedRef.current = next;
+  const showEvent = useCallback((next: TournamentEvent) => {
+    eventRef.current = next;
     setEvent(next);
     setSelectedCategoryId((current) =>
       resolveDeskCategoryId(
@@ -185,6 +182,29 @@ export function TournamentDirector({
       ),
     );
   }, []);
+
+  const recordSaved = useCallback(
+    (next: TournamentEvent, updatedAt: string) => {
+      if (
+        updatedAtRef.current &&
+        !isNewerTimestamp(updatedAt, updatedAtRef.current)
+      ) {
+        return false;
+      }
+      updatedAtRef.current = updatedAt;
+      savedRef.current = next;
+      return true;
+    },
+    [],
+  );
+
+  const adopt = useCallback(
+    (next: TournamentEvent, updatedAt: string) => {
+      if (!recordSaved(next, updatedAt)) return;
+      showEvent(next);
+    },
+    [recordSaved, showEvent],
+  );
 
   const settle = useCallback((ok: boolean) => {
     const waiters = waitersRef.current;
@@ -218,16 +238,29 @@ export function TournamentDirector({
                 ? "Run the latest database migration, then try again."
                 : "Could not save the tournament. Check your connection and try again.",
             );
-            setEvent(savedRef.current);
+            showEvent(savedRef.current);
           }
           settle(false);
           return;
         }
-        adopt(result.event, result.updatedAt);
+        if (recordSaved(result.event, result.updatedAt)) {
+          const follow = followDirectorSave(
+            result.event,
+            pendingEventRef.current,
+          );
+          if (follow.pendingBase) {
+            pendingBaseRef.current = follow.pendingBase;
+          }
+          showEvent(follow.display);
+        }
         setError(null);
       }
       const remote = remoteRef.current;
-      if (remote && isNewerTimestamp(remote.updatedAt, updatedAtRef.current)) {
+      if (
+        remote &&
+        !pendingEventRef.current &&
+        isNewerTimestamp(remote.updatedAt, updatedAtRef.current)
+      ) {
         adopt(remote.event, remote.updatedAt);
       }
       settle(true);
@@ -237,14 +270,14 @@ export function TournamentDirector({
       setError(
         "Could not save the tournament. Check your connection and try again.",
       );
-      setEvent(savedRef.current);
+      showEvent(savedRef.current);
       settle(false);
     } finally {
       savingRef.current = false;
       pendingRef.current = 0;
       if (pendingEventRef.current) void flushRef.current();
     }
-  }, [adopt, setError, settle, tournamentId]);
+  }, [adopt, recordSaved, setError, settle, showEvent, tournamentId]);
 
   useEffect(() => {
     flushRef.current = flush;
@@ -260,6 +293,7 @@ export function TournamentDirector({
 
   const commit = useCallback(
     (next: TournamentEvent) => {
+      eventRef.current = next;
       setEvent(next);
       if (pendingBaseRef.current == null) {
         pendingBaseRef.current = savedRef.current;
@@ -326,7 +360,7 @@ export function TournamentDirector({
       setError(null);
       return true;
     } catch (caught) {
-      setError(
+      toast.error(
         caught instanceof TournamentError
           ? caught.message
           : "Could not update the draw.",
@@ -335,18 +369,35 @@ export function TournamentDirector({
     }
   }
 
-  function run(action: () => TournamentState): boolean {
-    return runEvent(() => commitCategory(event, state.id, action()));
+  function latestDeskCategory(): TournamentState {
+    const current = eventRef.current;
+    return (
+      current.categories.find(
+        (category) => category.id === selectedCategoryId,
+      ) ?? activeCategory(current)
+    );
+  }
+
+  function run(
+    action: (category: TournamentState) => TournamentState,
+  ): boolean {
+    return runEvent(() => {
+      const category = latestDeskCategory();
+      return commitCategory(eventRef.current, category.id, action(category));
+    });
   }
 
   function report(matchId: string, games: GameScore[]) {
+    const category = latestDeskCategory();
     const prior =
-      state.matches.find((match) => match.id === matchId)?.games ?? [];
-    run(() => reportMatchScore(state, matchId, withUmpireNames(prior, games)));
+      category.matches.find((match) => match.id === matchId)?.games ?? [];
+    run((current) =>
+      reportMatchScore(current, matchId, withUmpireNames(prior, games)),
+    );
   }
 
   function clear(matchId: string) {
-    run(() => clearMatchScore(state, matchId));
+    run((current) => clearMatchScore(current, matchId));
   }
 
   const champion = bracketChampion(state);
@@ -474,7 +525,6 @@ export function TournamentDirector({
           error={error}
           champion={champion}
           run={run}
-          runEvent={runEvent}
           report={report}
           clear={clear}
           setPicked={setPicked}
@@ -485,7 +535,7 @@ export function TournamentDirector({
           }}
           onAddCategory={(name) => {
             try {
-              const next = addCategory(event, name);
+              const next = addCategory(eventRef.current, name);
               setSelectedCategoryId(next.activeCategoryId);
               commit(next);
               setError(null);
@@ -501,7 +551,10 @@ export function TournamentDirector({
           }}
           onRemoveCategory={() => {
             try {
-              const next = removeCategory(event, state.id);
+              const next = removeCategory(
+                eventRef.current,
+                latestDeskCategory().id,
+              );
               setSelectedCategoryId(
                 resolveDeskCategoryId(
                   next.categories.map((category) => category.id),
@@ -522,6 +575,10 @@ export function TournamentDirector({
             }
           }}
           onClearError={() => setError(null)}
+          onAddClub={(name) => runEvent(() => addClub(eventRef.current, name))}
+          onRemoveClub={(name) =>
+            runEvent(() => removeClub(eventRef.current, name))
+          }
           undoOpen={undoOpen}
           setUndoOpen={setUndoOpen}
         />
@@ -594,7 +651,6 @@ function TournamentPanels({
   error,
   champion,
   run,
-  runEvent,
   report,
   clear,
   setPicked,
@@ -603,6 +659,8 @@ function TournamentPanels({
   onAddCategory,
   onRemoveCategory,
   onClearError,
+  onAddClub,
+  onRemoveClub,
   undoOpen,
   setUndoOpen,
 }: {
@@ -614,8 +672,7 @@ function TournamentPanels({
   filter: MatchFilter;
   error: string | null;
   champion: ReturnType<typeof bracketChampion>;
-  run: (action: () => TournamentState) => boolean;
-  runEvent: (action: () => TournamentEvent) => boolean;
+  run: (action: (category: TournamentState) => TournamentState) => boolean;
   report: (matchId: string, games: GameScore[]) => void;
   clear: (matchId: string) => void;
   setPicked: (picked: LiveView | null) => void;
@@ -624,6 +681,8 @@ function TournamentPanels({
   onAddCategory: (name: string) => boolean;
   onRemoveCategory: () => boolean;
   onClearError: () => void;
+  onAddClub: (name: string) => boolean;
+  onRemoveClub: (name: string) => boolean;
   undoOpen: boolean;
   setUndoOpen: (open: boolean) => void;
 }) {
@@ -648,11 +707,13 @@ function TournamentPanels({
   }
 
   function handleUnpark(matchId: string) {
-    run(() => unparkMatch(state, matchId));
+    run((category) => unparkMatch(category, matchId));
   }
 
   function handleRenameTeam(teamId: string, playerA: string, playerB?: string) {
-    return run(() => renameTeam(state, teamId, playerA, playerB ?? ""));
+    return run((category) =>
+      renameTeam(category, teamId, playerA, playerB ?? ""),
+    );
   }
 
   const swapFrom =
@@ -700,8 +761,8 @@ function TournamentPanels({
           error={error}
           run={run}
           onClearError={onClearError}
-          onAddClub={(name) => runEvent(() => addClub(event, name))}
-          onRemoveClub={(name) => runEvent(() => removeClub(event, name))}
+          onAddClub={onAddClub}
+          onRemoveClub={onRemoveClub}
         />
       ) : (
         <div className="space-y-6" data-tour="scores">
@@ -781,7 +842,8 @@ function TournamentPanels({
                   lockedReason={bracketsOpen ? null : bracketNotice}
                   onBuild={() => {
                     if (!bracketsOpen) return;
-                    if (run(() => generateBracket(state))) setPicked(null);
+                    if (run((category) => generateBracket(category)))
+                      setPicked(null);
                   }}
                 />
               </div>
@@ -830,8 +892,8 @@ function TournamentPanels({
         }}
         onConfirm={() => {
           if (!swapSelectedId || !swapTargetId) return;
-          const swapped = run(() =>
-            swapMatches(state, swapSelectedId, swapTargetId),
+          const swapped = run((category) =>
+            swapMatches(category, swapSelectedId, swapTargetId),
           );
           clearSwapSelection();
           if (!swapped) return;
@@ -842,7 +904,7 @@ function TournamentPanels({
         phase={state.phase}
         onOpenChange={setUndoOpen}
         onConfirm={() => {
-          const undone = run(() => undoUnscoredDraw(state));
+          const undone = run((category) => undoUnscoredDraw(category));
           if (!undone) return;
           setPicked(null);
           setUndoOpen(false);
@@ -1526,7 +1588,7 @@ function CategorySettingsPanel({
   run,
 }: {
   state: TournamentState;
-  run: (action: () => TournamentState) => boolean;
+  run: (action: (category: TournamentState) => TournamentState) => boolean;
 }) {
   const singles = state.format === "singles";
 
@@ -1549,8 +1611,8 @@ function CategorySettingsPanel({
             id="live-tournament-name"
             value={state.name}
             onChange={(event) =>
-              run(() =>
-                updateTournamentDetails(state, { name: event.target.value }),
+              run((category) =>
+                updateTournamentDetails(category, { name: event.target.value }),
               )
             }
           />
@@ -1561,8 +1623,8 @@ function CategorySettingsPanel({
             id="live-division-name"
             value={state.division}
             onChange={(event) =>
-              run(() =>
-                updateTournamentDetails(state, {
+              run((category) =>
+                updateTournamentDetails(category, {
                   division: event.target.value,
                 }),
               )
@@ -1578,7 +1640,7 @@ function CategorySettingsPanel({
             max={99}
             value={state.pointsToQuarters}
             onChange={(pointsToQuarters) =>
-              run(() => setDrawSettings(state, { pointsToQuarters }))
+              run((category) => setDrawSettings(category, { pointsToQuarters }))
             }
           />
           <NumberSetting
@@ -1588,7 +1650,7 @@ function CategorySettingsPanel({
             max={99}
             value={state.pointsSemisFinal}
             onChange={(pointsSemisFinal) =>
-              run(() => setDrawSettings(state, { pointsSemisFinal }))
+              run((category) => setDrawSettings(category, { pointsSemisFinal }))
             }
           />
         </div>
@@ -1801,7 +1863,7 @@ function CategoryCourts({
   run,
 }: {
   state: TournamentState;
-  run: (action: () => TournamentState) => boolean;
+  run: (action: (category: TournamentState) => TournamentState) => boolean;
 }) {
   const selected =
     state.courtNumbers.length === 0
@@ -1818,7 +1880,14 @@ function CategoryCourts({
         <div className="space-y-1">
           <h2 className="text-sm font-medium">Courts used for {division}</h2>
           <p className="max-w-xl text-sm text-[var(--muted)]">
-            Tap courts this category can use. Venue courts come from Settings —
+            Tap courts this category can use. Venue courts come from{" "}
+            <Link
+              href={DASHBOARD_SETTINGS_HREF}
+              className="font-medium text-[var(--accent)] underline-offset-2 hover:underline"
+            >
+              Settings
+            </Link>
+            {" — "}
             leave at least one on.
           </p>
         </div>
@@ -1843,7 +1912,7 @@ function CategoryCourts({
                 const next = checked
                   ? selected.filter((court) => court !== number)
                   : [...selected, number];
-                run(() => setCategoryCourts(state, next));
+                run((category) => setCategoryCourts(category, next));
               }}
               className={
                 checked
@@ -1940,7 +2009,7 @@ function TeamListForm({
 }: {
   state: TournamentState;
   error: string | null;
-  run: (action: () => TournamentState) => boolean;
+  run: (action: (category: TournamentState) => TournamentState) => boolean;
   onClearError: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -2035,9 +2104,9 @@ function TeamListForm({
             onSubmit={(event) => {
               event.preventDefault();
               let note: string | null = null;
-              const added = run(() => {
-                const result = addTeamsFromText(state, teamList);
-                note = describeAddedTeams(result, state.format);
+              const added = run((category) => {
+                const result = addTeamsFromText(category, teamList);
+                note = describeAddedTeams(result, category.format);
                 return result.state;
               });
               if (!added) return;
@@ -2107,7 +2176,7 @@ function SetupForm({
   bracketNotice: string;
   clubs: string[];
   error: string | null;
-  run: (action: () => TournamentState) => boolean;
+  run: (action: (category: TournamentState) => TournamentState) => boolean;
   onClearError: () => void;
   onAddClub: (name: string) => boolean;
   onRemoveClub: (name: string) => boolean;
@@ -2163,8 +2232,8 @@ function SetupForm({
             id="tournament-name"
             value={state.name}
             onChange={(event) =>
-              run(() =>
-                updateTournamentDetails(state, { name: event.target.value }),
+              run((category) =>
+                updateTournamentDetails(category, { name: event.target.value }),
               )
             }
           />
@@ -2175,8 +2244,8 @@ function SetupForm({
             id="division-name"
             value={state.division}
             onChange={(event) =>
-              run(() =>
-                updateTournamentDetails(state, {
+              run((category) =>
+                updateTournamentDetails(category, {
                   division: event.target.value,
                 }),
               )
@@ -2207,7 +2276,9 @@ function SetupForm({
                 size="sm"
                 variant={state.format === value ? "default" : "outline"}
                 aria-pressed={state.format === value}
-                onClick={() => run(() => setCategoryFormat(state, value))}
+                onClick={() =>
+                  run((category) => setCategoryFormat(category, value))
+                }
               >
                 {label}
               </Button>
@@ -2227,7 +2298,7 @@ function SetupForm({
             max={3}
             value={state.gamesPerMatch}
             onChange={(gamesPerMatch) =>
-              run(() => setDrawSettings(state, { gamesPerMatch }))
+              run((category) => setDrawSettings(category, { gamesPerMatch }))
             }
           />
           <NumberSetting
@@ -2237,7 +2308,7 @@ function SetupForm({
             max={99}
             value={state.pointsToQuarters}
             onChange={(pointsToQuarters) =>
-              run(() => setDrawSettings(state, { pointsToQuarters }))
+              run((category) => setDrawSettings(category, { pointsToQuarters }))
             }
           />
           <NumberSetting
@@ -2247,7 +2318,7 @@ function SetupForm({
             max={99}
             value={state.pointsSemisFinal}
             onChange={(pointsSemisFinal) =>
-              run(() => setDrawSettings(state, { pointsSemisFinal }))
+              run((category) => setDrawSettings(category, { pointsSemisFinal }))
             }
           />
         </div>
@@ -2259,7 +2330,7 @@ function SetupForm({
             max={16}
             value={state.bracketCount}
             onChange={(bracketCount) =>
-              run(() => setDrawSettings(state, { bracketCount }))
+              run((category) => setDrawSettings(category, { bracketCount }))
             }
           />
           <NumberSetting
@@ -2269,7 +2340,7 @@ function SetupForm({
             max={8}
             value={state.teamsPerBracket}
             onChange={(teamsPerBracket) =>
-              run(() => setDrawSettings(state, { teamsPerBracket }))
+              run((category) => setDrawSettings(category, { teamsPerBracket }))
             }
           />
           <NumberSetting
@@ -2279,7 +2350,7 @@ function SetupForm({
             max={state.teamsPerBracket}
             value={state.advancePerGroup}
             onChange={(advancePerGroup) =>
-              run(() => setDrawSettings(state, { advancePerGroup }))
+              run((category) => setDrawSettings(category, { advancePerGroup }))
             }
           />
           <div className="space-y-2 sm:col-span-3">
@@ -2307,7 +2378,9 @@ function SetupForm({
                   variant={state.knockoutFill === value ? "default" : "outline"}
                   aria-pressed={state.knockoutFill === value}
                   onClick={() =>
-                    run(() => setDrawSettings(state, { knockoutFill: value }))
+                    run((category) =>
+                      setDrawSettings(category, { knockoutFill: value }),
+                    )
                   }
                 >
                   {label}
@@ -2341,10 +2414,10 @@ function SetupForm({
           className="flex flex-wrap items-end gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            const added = run(() =>
-              singles
-                ? addTeam(state, playerA)
-                : addTeam(state, playerA, playerB),
+            const added = run((category) =>
+              category.format === "singles"
+                ? addTeam(category, playerA)
+                : addTeam(category, playerA, playerB),
             );
             if (!added) return;
             setPlayerA("");
@@ -2428,7 +2501,7 @@ function SetupForm({
         {state.teams.length === 0 ? (
           <Button
             variant="secondary"
-            onClick={() => run(() => addSampleTeams(state))}
+            onClick={() => run((category) => addSampleTeams(category))}
           >
             {singles ? "Use 8 sample players" : "Use 8 sample teams"}
           </Button>
@@ -2456,9 +2529,9 @@ function SetupForm({
                     }
                     onChange={(event) => {
                       const raw = event.target.value;
-                      run(() =>
+                      run((category) =>
                         assignTeamBracket(
-                          state,
+                          category,
                           team.id,
                           raw === "" ? null : Number.parseInt(raw, 10),
                         ),
@@ -2481,9 +2554,9 @@ function SetupForm({
                     value={team.club ?? ""}
                     onChange={(event) => {
                       const raw = event.target.value;
-                      run(() =>
+                      run((category) =>
                         assignTeamClub(
-                          state,
+                          category,
                           team.id,
                           raw === "" ? null : raw,
                           clubs,
@@ -2503,7 +2576,9 @@ function SetupForm({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => run(() => removeTeam(state, team.id))}
+                    onClick={() =>
+                      run((category) => removeTeam(category, team.id))
+                    }
                   >
                     Remove
                   </Button>
@@ -2534,14 +2609,14 @@ function SetupForm({
         <div className="flex flex-wrap gap-2">
           <Button
             disabled={!canBuild}
-            onClick={() => run(() => generateGroups(state))}
+            onClick={() => run((category) => generateGroups(category))}
           >
             Build brackets
           </Button>
           <Button
             variant="outline"
             disabled={!planReady}
-            onClick={() => run(() => autoAssignBrackets(state))}
+            onClick={() => run((category) => autoAssignBrackets(category))}
           >
             Auto-fill brackets
           </Button>
