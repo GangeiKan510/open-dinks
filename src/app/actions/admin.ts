@@ -2,6 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import {
+  EXPENSE_ERROR_MESSAGES,
+  parseExpenseDraft,
+} from "@/lib/admin-expenses";
 import { ADMIN_ERROR_MESSAGES } from "@/lib/admin-messages";
 import {
   CATALOG_ERROR_MESSAGES,
@@ -409,5 +413,74 @@ export async function savePlanCatalogAction(
   revalidatePath("/dashboard");
   revalidatePath("/admin/plans");
   revalidatePath("/tournament");
+  return { ok: true };
+}
+
+const EXPENSE_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function createExpenseAction(
+  formData: FormData,
+): Promise<CreateResult> {
+  const gate = await requireOperator();
+  if (!gate.ok) return { ok: false, error: ADMIN_ERROR_MESSAGES.forbidden };
+  const draft = parseExpenseDraft({
+    vendor: formData.get("vendor"),
+    amount: formData.get("amount"),
+    currency: formData.get("currency"),
+    paidOn: formData.get("paidOn"),
+    note: formData.get("note"),
+  });
+  if (!draft.ok) return draft;
+  if (!isServiceRoleConfigured()) {
+    return { ok: false, error: ADMIN_ERROR_MESSAGES.unconfigured };
+  }
+
+  const service = createServiceClient();
+  const { error } = await service.from("platform_expenses").insert({
+    vendor: draft.draft.vendor,
+    amount_minor: draft.draft.amountMinor,
+    currency: draft.draft.currency,
+    paid_on: draft.draft.paidOn,
+    note: draft.draft.note,
+  });
+  if (error) {
+    if (isMissingSchemaError(error)) {
+      return { ok: false, error: ADMIN_ERROR_MESSAGES.missingSchema };
+    }
+    console.error("[admin] expense create failed", error.code);
+    return { ok: false, error: EXPENSE_ERROR_MESSAGES.save };
+  }
+  revalidatePath("/admin");
+  revalidatePath("/admin/expenses");
+  return { ok: true };
+}
+
+export async function deleteExpenseAction(
+  formData: FormData,
+): Promise<CreateResult> {
+  const gate = await requireOperator();
+  if (!gate.ok) return { ok: false, error: ADMIN_ERROR_MESSAGES.forbidden };
+  const id = String(formData.get("id") ?? "");
+  if (!EXPENSE_ID.test(id)) {
+    return { ok: false, error: EXPENSE_ERROR_MESSAGES.remove };
+  }
+  if (!isServiceRoleConfigured()) {
+    return { ok: false, error: ADMIN_ERROR_MESSAGES.unconfigured };
+  }
+  const service = createServiceClient();
+  const { error } = await service
+    .from("platform_expenses")
+    .delete()
+    .eq("id", id);
+  if (error) {
+    if (isMissingSchemaError(error)) {
+      return { ok: false, error: ADMIN_ERROR_MESSAGES.missingSchema };
+    }
+    console.error("[admin] expense delete failed", error.code);
+    return { ok: false, error: EXPENSE_ERROR_MESSAGES.remove };
+  }
+  revalidatePath("/admin");
+  revalidatePath("/admin/expenses");
   return { ok: true };
 }

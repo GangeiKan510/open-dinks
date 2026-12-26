@@ -7,6 +7,13 @@ import {
   type RosterMembership,
   type RosterUser,
 } from "@/lib/admin-roster";
+import {
+  EXPENSE_ERROR_MESSAGES,
+  isExpenseCurrency,
+  summarizeExpenses,
+  type ExpenseRecord,
+  type ExpenseSummary,
+} from "@/lib/admin-expenses";
 import { ADMIN_ERROR_MESSAGES } from "@/lib/admin-messages";
 import {
   summarizeSales,
@@ -204,6 +211,46 @@ export async function loadSales(): Promise<
     };
   } catch (error) {
     return panelError(error, ADMIN_ERROR_MESSAGES.salesFailed);
+  }
+}
+
+export async function loadExpenses(): Promise<
+  PanelResult<{ summary: ExpenseSummary; rows: ExpenseRecord[] }>
+> {
+  const service = serviceOrMessage();
+  if (!asService(service)) return service;
+  try {
+    const expenses = await loadPages("expenses", (from, to) =>
+      service
+        .from("platform_expenses")
+        .select("id, vendor, amount_minor, currency, paid_on, note", {
+          count: "exact",
+        })
+        .order("paid_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .range(from, to),
+    );
+    const rows: ExpenseRecord[] = [];
+    for (const row of expenses) {
+      if (!isExpenseCurrency(row.currency)) continue;
+      rows.push({
+        id: row.id,
+        vendor: row.vendor,
+        amountMinor: row.amount_minor,
+        currency: row.currency,
+        paidOn: row.paid_on,
+        note: row.note,
+      });
+    }
+    return {
+      ok: true,
+      data: {
+        summary: summarizeExpenses(rows, new Date()),
+        rows,
+      },
+    };
+  } catch (error) {
+    return panelError(error, EXPENSE_ERROR_MESSAGES.load);
   }
 }
 
