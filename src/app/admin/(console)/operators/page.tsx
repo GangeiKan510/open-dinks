@@ -1,3 +1,4 @@
+import { AdminFormDialog } from "@/components/admin/admin-form-dialog";
 import { OperatorCreateForm } from "@/components/admin/operator-create-form";
 import { PanelHeading, PanelNote } from "@/components/admin/panel";
 import { loadRoster } from "@/lib/admin-server";
@@ -15,6 +16,15 @@ export default async function AdminOperatorsPage() {
       <PanelHeading
         title="Operators"
         body="Each account here can open this panel and nothing else. Create another one when someone else should watch sales and feedback."
+        action={
+          <AdminFormDialog
+            trigger="Add operator"
+            title="New operator"
+            description="This login opens the operator panel only."
+          >
+            <OperatorCreateForm />
+          </AdminFormDialog>
+        }
       />
       {!roster.ok ? <PanelNote>{roster.message}</PanelNote> : null}
       {operators.length > 0 ? (
@@ -28,11 +38,9 @@ export default async function AdminOperatorsPage() {
             </li>
           ))}
         </ul>
+      ) : roster.ok ? (
+        <PanelNote>No operator accounts yet.</PanelNote>
       ) : null}
-      <section className="max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-        <h2 className="mb-4 text-lg font-semibold">New operator</h2>
-        <OperatorCreateForm />
-      </section>
     </>
   );
 }

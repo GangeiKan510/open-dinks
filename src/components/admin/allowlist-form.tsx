@@ -7,16 +7,23 @@ import {
   addBillingAllowlistAction,
   removeBillingAllowlistAction,
 } from "@/app/actions/admin";
+import {
+  useAdminFormDialogClose,
+  useAdminFormDialogGeneration,
+} from "@/components/admin/admin-form-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function AllowlistForm() {
+export function AllowlistForm({ onSaved }: { onSaved?: () => void }) {
   const router = useRouter();
+  const closeDialog = useAdminFormDialogClose();
+  const dialogGeneration = useAdminFormDialogGeneration();
   const [pending, startTransition] = useTransition();
   const [email, setEmail] = useState("");
 
   function onSubmit(formData: FormData) {
+    const started = dialogGeneration;
     startTransition(async () => {
       const result = await addBillingAllowlistAction(formData);
       if (!result.ok) {
@@ -25,6 +32,8 @@ export function AllowlistForm() {
       }
       setEmail("");
       toast.success("Email added.");
+      onSaved?.();
+      if (started != null) closeDialog?.(started);
       router.refresh();
     });
   }

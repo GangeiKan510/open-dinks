@@ -7,6 +7,10 @@ import {
   createFirstOperatorAction,
   createOperatorAction,
 } from "@/app/actions/admin";
+import {
+  useAdminFormDialogClose,
+  useAdminFormDialogGeneration,
+} from "@/components/admin/admin-form-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,11 +18,15 @@ import { Label } from "@/components/ui/label";
 export function OperatorCreateForm({
   setupKey = false,
   onCreated,
+  onSaved,
 }: {
   setupKey?: boolean;
   onCreated?: (input: { email: string; password: string }) => Promise<void>;
+  onSaved?: () => void;
 }) {
   const router = useRouter();
+  const closeDialog = useAdminFormDialogClose();
+  const dialogGeneration = useAdminFormDialogGeneration();
   const [pending, startTransition] = useTransition();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -26,6 +34,7 @@ export function OperatorCreateForm({
   const [key, setKey] = useState("");
 
   function onSubmit(formData: FormData) {
+    const started = dialogGeneration;
     startTransition(async () => {
       const result = onCreated
         ? await createFirstOperatorAction(formData)
@@ -42,6 +51,8 @@ export function OperatorCreateForm({
       setPassword("");
       setDisplayName("");
       toast.success("Operator account created.");
+      onSaved?.();
+      if (started != null) closeDialog?.(started);
       router.refresh();
     });
   }

@@ -4,6 +4,10 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createDiscountCodeAction } from "@/app/actions/admin";
+import {
+  useAdminFormDialogClose,
+  useAdminFormDialogGeneration,
+} from "@/components/admin/admin-form-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,8 +19,10 @@ const APPLIES = [
   { id: "day", label: "Tournament days" },
 ] as const;
 
-export function DiscountCodeForm() {
+export function DiscountCodeForm({ onSaved }: { onSaved?: () => void }) {
   const router = useRouter();
+  const closeDialog = useAdminFormDialogClose();
+  const dialogGeneration = useAdminFormDialogGeneration();
   const [pending, startTransition] = useTransition();
   const [code, setCode] = useState("");
   const [appliesTo, setAppliesTo] =
@@ -27,6 +33,7 @@ export function DiscountCodeForm() {
   const [maxRedemptions, setMaxRedemptions] = useState("");
 
   function onSubmit(formData: FormData) {
+    const started = dialogGeneration;
     startTransition(async () => {
       const result = await createDiscountCodeAction(formData);
       if (!result.ok) {
@@ -38,6 +45,8 @@ export function DiscountCodeForm() {
       setExpiresOn("");
       setMaxRedemptions("");
       toast.success("Discount code saved.");
+      onSaved?.();
+      if (started != null) closeDialog?.(started);
       router.refresh();
     });
   }
