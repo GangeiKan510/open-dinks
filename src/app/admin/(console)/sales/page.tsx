@@ -5,7 +5,12 @@ import {
   saleKindLabel,
 } from "@/lib/admin-sales";
 import { formatAdminWhen } from "@/lib/admin-activity";
-import { AdminStat, PanelHeading, PanelNote } from "@/components/admin/panel";
+import {
+  AdminStat,
+  PanelHeading,
+  PanelNote,
+  PanelTable,
+} from "@/components/admin/panel";
 
 export const metadata = { title: "Sales" };
 
@@ -67,9 +72,9 @@ export default async function AdminSalesPage() {
       {recent.length === 0 ? (
         <PanelNote>No payments yet.</PanelNote>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
+        <PanelTable>
           <table className="w-full min-w-[36rem] text-left text-sm">
-            <thead className="bg-[var(--surface)] text-xs uppercase tracking-[0.14em] text-[var(--muted)]">
+            <thead className="text-xs uppercase tracking-[0.14em] text-[var(--muted)]">
               <tr>
                 <th className="px-4 py-3 font-medium">When</th>
                 <th className="px-4 py-3 font-medium">Club</th>
@@ -95,7 +100,7 @@ export default async function AdminSalesPage() {
               ))}
             </tbody>
           </table>
-        </div>
+        </PanelTable>
       )}
     </>
   );

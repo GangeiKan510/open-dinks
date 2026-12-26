@@ -165,7 +165,11 @@ function panelError(error: unknown, fallback: string): PanelResult<never> {
 }
 
 export async function loadSales(): Promise<
-  PanelResult<{ summary: SalesSummary; recent: SaleRecord[] }>
+  PanelResult<{
+    summary: SalesSummary;
+    recent: SaleRecord[];
+    rows: SaleRecord[];
+  }>
 > {
   const service = serviceOrMessage();
   if (!asService(service)) return service;
@@ -207,6 +211,7 @@ export async function loadSales(): Promise<
       data: {
         summary: summarizeSales(sales, new Date()),
         recent: sales.slice(0, 20),
+        rows: sales,
       },
     };
   } catch (error) {

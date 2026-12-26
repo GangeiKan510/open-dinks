@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 export function PanelNote({ children }: { children: string }) {
   return (
     <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--muted)]">
@@ -17,13 +19,32 @@ export function AdminStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function PanelHeading({ title, body }: { title: string; body: string }) {
+export function PanelHeading({
+  title,
+  body,
+  action,
+}: {
+  title: string;
+  body: string;
+  action?: ReactNode;
+}) {
   return (
-    <div className="space-y-2">
-      <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
-      <p className="max-w-2xl text-sm leading-relaxed text-[var(--muted)]">
-        {body}
-      </p>
+    <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="min-w-0 space-y-2">
+        <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+        <p className="max-w-2xl text-sm leading-relaxed text-[var(--muted)]">
+          {body}
+        </p>
+      </div>
+      {action ? <div className="shrink-0">{action}</div> : null}
+    </div>
+  );
+}
+
+export function PanelTable({ children }: { children: ReactNode }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+      {children}
     </div>
   );
 }

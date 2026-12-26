@@ -4,13 +4,25 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createExpenseAction } from "@/app/actions/admin";
+import {
+  useAdminFormDialogClose,
+  useAdminFormDialogGeneration,
+} from "@/components/admin/admin-form-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EXPENSE_CURRENCIES, type ExpenseCurrency } from "@/lib/admin-expenses";
 
-export function ExpenseForm({ today }: { today: string }) {
+export function ExpenseForm({
+  today,
+  onSaved,
+}: {
+  today: string;
+  onSaved?: () => void;
+}) {
   const router = useRouter();
+  const closeDialog = useAdminFormDialogClose();
+  const dialogGeneration = useAdminFormDialogGeneration();
   const [pending, startTransition] = useTransition();
   const [vendor, setVendor] = useState("");
   const [amount, setAmount] = useState("");
@@ -19,6 +31,7 @@ export function ExpenseForm({ today }: { today: string }) {
   const [note, setNote] = useState("");
 
   function onSubmit(formData: FormData) {
+    const started = dialogGeneration;
     startTransition(async () => {
       const result = await createExpenseAction(formData);
       if (!result.ok) {
@@ -30,6 +43,8 @@ export function ExpenseForm({ today }: { today: string }) {
       setNote("");
       setPaidOn(today);
       toast.success("Expense saved.");
+      onSaved?.();
+      if (started != null) closeDialog?.(started);
       router.refresh();
     });
   }
