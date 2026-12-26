@@ -1,5 +1,11 @@
+import { AdminFormDialog } from "@/components/admin/admin-form-dialog";
 import { ExpenseForm } from "@/components/admin/expense-form";
-import { AdminStat, PanelHeading, PanelNote } from "@/components/admin/panel";
+import {
+  AdminStat,
+  PanelHeading,
+  PanelNote,
+  PanelTable,
+} from "@/components/admin/panel";
 import { RemoveExpenseButton } from "@/components/admin/remove-expense-button";
 import {
   formatExpenseAmount,
@@ -20,6 +26,15 @@ export default async function AdminExpensesPage() {
       <PanelHeading
         title="Expenses"
         body="Log what you paid to run the app, such as Supabase or Vercel. Use the amount and currency on the receipt."
+        action={
+          <AdminFormDialog
+            trigger="Add expense"
+            title="New expense"
+            description="Use the amount and currency on the receipt."
+          >
+            <ExpenseForm today={today} />
+          </AdminFormDialog>
+        }
       />
       {!loaded.ok ? <PanelNote>{loaded.message}</PanelNote> : null}
       {loaded.ok ? (
@@ -41,9 +56,9 @@ export default async function AdminExpensesPage() {
           {loaded.data.rows.length === 0 ? (
             <PanelNote>No expenses logged yet.</PanelNote>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
+            <PanelTable>
               <table className="w-full min-w-[40rem] text-left text-sm">
-                <thead className="bg-[var(--surface)] text-xs uppercase tracking-[0.14em] text-[var(--muted)]">
+                <thead className="text-xs uppercase tracking-[0.14em] text-[var(--muted)]">
                   <tr>
                     <th className="px-4 py-3 font-medium">Paid on</th>
                     <th className="px-4 py-3 font-medium">Vendor</th>
@@ -80,14 +95,10 @@ export default async function AdminExpensesPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </PanelTable>
           )}
         </>
       ) : null}
-      <section className="max-w-xl rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-        <h2 className="mb-4 text-lg font-semibold">New expense</h2>
-        <ExpenseForm today={today} />
-      </section>
     </>
   );
 }

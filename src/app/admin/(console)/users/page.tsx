@@ -1,6 +1,6 @@
 import { formatAdminWhen } from "@/lib/admin-activity";
 import { loadRoster } from "@/lib/admin-server";
-import { PanelHeading, PanelNote } from "@/components/admin/panel";
+import { PanelHeading, PanelNote, PanelTable } from "@/components/admin/panel";
 import type { AccountKind } from "@/lib/admin-roster";
 
 export const metadata = { title: "Accounts" };
@@ -28,9 +28,9 @@ export default async function AdminUsersPage() {
         <PanelNote>No accounts yet.</PanelNote>
       ) : null}
       {roster.ok && roster.data.rows.length > 0 ? (
-        <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
+        <PanelTable>
           <table className="w-full min-w-[48rem] text-left text-sm">
-            <thead className="bg-[var(--surface)] text-xs uppercase tracking-[0.14em] text-[var(--muted)]">
+            <thead className="text-xs uppercase tracking-[0.14em] text-[var(--muted)]">
               <tr>
                 <th className="px-4 py-3 font-medium">Name</th>
                 <th className="px-4 py-3 font-medium">Email</th>
@@ -69,7 +69,7 @@ export default async function AdminUsersPage() {
               ))}
             </tbody>
           </table>
-        </div>
+        </PanelTable>
       ) : null}
     </>
   );

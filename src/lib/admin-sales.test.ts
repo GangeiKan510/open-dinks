@@ -35,6 +35,7 @@ describe("sales", () => {
     ).toBe(400000);
     expect(formatCentavos(69900)).toBe("₱699");
     expect(formatCentavos(150000)).toBe("₱1,500");
+    expect(formatCentavos(75905)).toBe("₱759.05");
   });
 
   it("totals every payment and isolates the Manila month", () => {

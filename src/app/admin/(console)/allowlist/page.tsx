@@ -1,3 +1,4 @@
+import { AdminFormDialog } from "@/components/admin/admin-form-dialog";
 import {
   AllowlistForm,
   RemoveAllowlistButton,
@@ -16,6 +17,15 @@ export default async function AdminAllowlistPage() {
       <PanelHeading
         title="Allowlist"
         body="These emails can use open play and tournament mode without sending a payment. The account still has to sign up with that email."
+        action={
+          <AdminFormDialog
+            trigger="Add email"
+            title="Add an email"
+            description="The account still has to sign up with this email."
+          >
+            <AllowlistForm />
+          </AdminFormDialog>
+        }
       />
       {!loaded.ok ? (
         <PanelNote>
@@ -38,10 +48,6 @@ export default async function AdminAllowlistPage() {
       ) : (
         <PanelNote>No emails yet.</PanelNote>
       )}
-      <section className="max-w-xl rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-        <h2 className="mb-4 text-lg font-semibold">Add an email</h2>
-        <AllowlistForm />
-      </section>
     </>
   );
 }
