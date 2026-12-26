@@ -2,16 +2,19 @@ import Link from "next/link";
 import {
   activityItems,
   loadActivity,
+  loadExpenses,
   loadFeedbackInbox,
   loadRoster,
   loadSales,
 } from "@/lib/admin-server";
+import { formatExpenseMonthTotals } from "@/lib/admin-expenses";
 import { formatCentavos } from "@/lib/admin-sales";
 import { AdminStat, PanelHeading, PanelNote } from "@/components/admin/panel";
 
 export default async function AdminOverviewPage() {
-  const [sales, roster, activity, feedback] = await Promise.all([
+  const [sales, expenses, roster, activity, feedback] = await Promise.all([
     loadSales(),
+    loadExpenses(),
     loadRoster(),
     loadActivity(),
     loadFeedbackInbox(),
@@ -27,11 +30,19 @@ export default async function AdminOverviewPage() {
         title="Overview"
         body="Sales, club accounts, and anonymous notes. This login cannot open a host dashboard."
       />
-      <dl className="grid gap-3 sm:grid-cols-3">
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <AdminStat
           label="This month"
           value={
             sales.ok ? formatCentavos(sales.data.summary.monthCentavos) : "—"
+          }
+        />
+        <AdminStat
+          label="Expenses this month"
+          value={
+            expenses.ok
+              ? formatExpenseMonthTotals(expenses.data.summary.month)
+              : "—"
           }
         />
         <AdminStat
@@ -44,6 +55,7 @@ export default async function AdminOverviewPage() {
         />
       </dl>
       {!sales.ok ? <PanelNote>{sales.message}</PanelNote> : null}
+      {!expenses.ok ? <PanelNote>{expenses.message}</PanelNote> : null}
       {!roster.ok ? <PanelNote>{roster.message}</PanelNote> : null}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">
