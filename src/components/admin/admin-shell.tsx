@@ -7,18 +7,46 @@ import { Button } from "@/components/ui/button";
 import { PRODUCT_NAME } from "@/lib/facility";
 import { cn } from "@/lib/utils";
 
-const LINKS = [
-  { href: "/admin", label: "Overview", exact: true },
-  { href: "/admin/sales", label: "Sales" },
-  { href: "/admin/payments", label: "Payments" },
-  { href: "/admin/plans", label: "Plans" },
-  { href: "/admin/allowlist", label: "Allowlist" },
-  { href: "/admin/codes", label: "Discounts" },
-  { href: "/admin/users", label: "Accounts" },
-  { href: "/admin/activity", label: "Activity" },
-  { href: "/admin/feedback", label: "Feedback" },
-  { href: "/admin/operators", label: "Operators" },
+const GROUPS: {
+  label?: string;
+  links: { href: string; label: string; exact?: boolean }[];
+}[] = [
+  {
+    links: [{ href: "/admin", label: "Overview", exact: true }],
+  },
+  {
+    label: "Money",
+    links: [
+      { href: "/admin/sales", label: "Sales" },
+      { href: "/admin/expenses", label: "Expenses" },
+      { href: "/admin/payments", label: "Payments" },
+    ],
+  },
+  {
+    label: "Catalog",
+    links: [
+      { href: "/admin/plans", label: "Plans" },
+      { href: "/admin/allowlist", label: "Allowlist" },
+      { href: "/admin/codes", label: "Discounts" },
+    ],
+  },
+  {
+    label: "People",
+    links: [
+      { href: "/admin/users", label: "Accounts" },
+      { href: "/admin/activity", label: "Activity" },
+      { href: "/admin/feedback", label: "Feedback" },
+      { href: "/admin/operators", label: "Operators" },
+    ],
+  },
 ] as const;
+
+function linkActive(
+  pathname: string,
+  link: { href: string; exact?: boolean },
+): boolean {
+  return link.exact ? pathname === link.href : pathname.startsWith(link.href);
+}
 
 export function AdminShell({
   email,
@@ -61,30 +89,39 @@ export function AdminShell({
       </header>
       <div className="mx-auto grid max-w-6xl gap-8 px-6 py-8 md:grid-cols-[11rem_minmax(0,1fr)]">
         <nav
-          className="flex gap-2 overflow-x-auto md:flex-col"
+          className="flex gap-4 overflow-x-auto md:flex-col md:gap-5"
           aria-label="Operator"
         >
-          {LINKS.map((link) => {
-            const active =
-              "exact" in link
-                ? pathname === link.href
-                : pathname.startsWith(link.href);
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "rounded-full px-3 py-2 text-sm whitespace-nowrap",
-                  active
-                    ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                    : "text-[var(--muted)] hover:text-[var(--foreground)]",
-                )}
-              >
-                {link.label}
-              </Link>
-            );
-          })}
+          {GROUPS.map((group) => (
+            <div
+              key={group.label ?? "overview"}
+              className="flex shrink-0 gap-1 md:flex-col"
+            >
+              {group.label ? (
+                <p className="hidden px-3 pb-1 text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--muted)] md:block">
+                  {group.label}
+                </p>
+              ) : null}
+              {group.links.map((link) => {
+                const active = linkActive(pathname, link);
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "rounded-full px-3 py-2 text-sm whitespace-nowrap",
+                      active
+                        ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                        : "text-[var(--muted)] hover:text-[var(--foreground)]",
+                    )}
+                  >
+                    {link.label}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
         <div className="min-w-0 space-y-6">{children}</div>
       </div>

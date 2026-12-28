@@ -2,16 +2,20 @@ import Link from "next/link";
 import {
   activityItems,
   loadActivity,
+  loadExpenses,
   loadFeedbackInbox,
   loadRoster,
   loadSales,
 } from "@/lib/admin-server";
-import { formatCentavos } from "@/lib/admin-sales";
+import { buildAdminAnalytics, formatPhpAmount } from "@/lib/admin-analytics";
+import { formatExpenseMonthTotals } from "@/lib/admin-expenses";
+import { OverviewAnalytics } from "@/components/admin/overview-analytics";
 import { AdminStat, PanelHeading, PanelNote } from "@/components/admin/panel";
 
 export default async function AdminOverviewPage() {
-  const [sales, roster, activity, feedback] = await Promise.all([
+  const [sales, expenses, roster, activity, feedback] = await Promise.all([
     loadSales(),
+    loadExpenses(),
     loadRoster(),
     loadActivity(),
     loadFeedbackInbox(),
@@ -20,18 +24,34 @@ export default async function AdminOverviewPage() {
   const waiting = feedback.ok
     ? feedback.data.notes.filter((note) => !note.featured).length
     : null;
+  const analytics =
+    sales.ok || expenses.ok
+      ? buildAdminAnalytics(
+          sales.ok ? sales.data.rows : [],
+          expenses.ok ? expenses.data.rows : [],
+          new Date(),
+        )
+      : null;
 
   return (
     <>
       <PanelHeading
         title="Overview"
-        body="Sales, club accounts, and anonymous notes. This login cannot open a host dashboard."
+        body="Sales, expenses, club accounts, and anonymous notes. This login cannot open a host dashboard."
       />
-      <dl className="grid gap-3 sm:grid-cols-3">
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <AdminStat
           label="This month"
           value={
-            sales.ok ? formatCentavos(sales.data.summary.monthCentavos) : "—"
+            sales.ok ? formatPhpAmount(sales.data.summary.monthCentavos) : "—"
+          }
+        />
+        <AdminStat
+          label="Expenses this month"
+          value={
+            expenses.ok
+              ? formatExpenseMonthTotals(expenses.data.summary.month)
+              : "—"
           }
         />
         <AdminStat
@@ -44,7 +64,15 @@ export default async function AdminOverviewPage() {
         />
       </dl>
       {!sales.ok ? <PanelNote>{sales.message}</PanelNote> : null}
+      {!expenses.ok ? <PanelNote>{expenses.message}</PanelNote> : null}
       {!roster.ok ? <PanelNote>{roster.message}</PanelNote> : null}
+      {analytics ? (
+        <OverviewAnalytics
+          analytics={analytics}
+          salesReady={sales.ok}
+          expensesReady={expenses.ok}
+        />
+      ) : null}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">Latest activity</h2>

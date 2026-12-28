@@ -2,7 +2,6 @@ import {
   CLUB_PRICE_CENTAVOS,
   TOURNAMENT_DAY_CENTAVOS,
   TOURNAMENT_WEEKEND_CENTAVOS,
-  formatPeso,
   localDateISO,
 } from "@/lib/entitlements";
 
@@ -48,7 +47,14 @@ export function paymentAmountCentavos(sale: {
 }
 
 export function formatCentavos(centavos: number): string {
-  return formatPeso(Math.round(centavos / 100));
+  const rounded = Math.round(centavos);
+  const fractionDigits = rounded % 100 === 0 ? 0 : 2;
+  return new Intl.NumberFormat("en-PH", {
+    style: "currency",
+    currency: "PHP",
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  }).format(rounded / 100);
 }
 
 export function saleKindLabel(kind: SaleKind): string {

@@ -1,4 +1,5 @@
 import { toggleDiscountCodeAction } from "@/app/actions/admin";
+import { AdminFormDialog } from "@/components/admin/admin-form-dialog";
 import { DiscountCodeForm } from "@/components/admin/discount-code-form";
 import { PanelHeading, PanelNote } from "@/components/admin/panel";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,15 @@ export default async function AdminDiscountCodesPage() {
       <PanelHeading
         title="Discounts"
         body="A host enters the code on the plan card. The amount due drops, and a use is counted only after the payment is confirmed."
+        action={
+          <AdminFormDialog
+            trigger="Add code"
+            title="New code"
+            description="The host types this on the plan card before paying."
+          >
+            <DiscountCodeForm />
+          </AdminFormDialog>
+        }
       />
       {!loaded.ok ? (
         <PanelNote>
@@ -48,10 +58,6 @@ export default async function AdminDiscountCodesPage() {
       ) : (
         <PanelNote>No discount codes yet.</PanelNote>
       )}
-      <section className="max-w-xl rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-        <h2 className="mb-4 text-lg font-semibold">New code</h2>
-        <DiscountCodeForm />
-      </section>
     </>
   );
 }

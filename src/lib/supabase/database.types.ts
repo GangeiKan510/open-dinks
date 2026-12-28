@@ -337,6 +337,36 @@ export type Database = {
         };
         Relationships: [];
       };
+      platform_expenses: {
+        Row: {
+          id: string;
+          vendor: string;
+          amount_minor: number;
+          currency: "PHP" | "USD";
+          paid_on: string;
+          note: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          vendor: string;
+          amount_minor: number;
+          currency: "PHP" | "USD";
+          paid_on: string;
+          note?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          vendor?: string;
+          amount_minor?: number;
+          currency?: "PHP" | "USD";
+          paid_on?: string;
+          note?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       platform_admins: {
         Row: {
           user_id: string;
