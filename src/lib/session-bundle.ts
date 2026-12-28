@@ -58,8 +58,12 @@ export async function loadSessionBundle(
 
   return {
     session,
-    ...rows,
+    players: rows.players,
+    matches: rows.matches,
     courts: rows.courts.length > 0 ? rows.courts : (pub?.courts ?? []),
+    pairings: rows.pairings,
+    bookings: rows.bookings,
+    coachingBookings: rows.coachingBookings,
     facility: facility ?? pub?.facility ?? null,
     venueTimezone: venue?.timezone ?? pub?.timezone ?? "UTC",
   };
