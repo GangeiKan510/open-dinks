@@ -158,17 +158,17 @@ export function TournamentBoard({
                 </p>
               ) : null}
               <div className="flex items-center gap-2 pb-0.5">
-                {brand.poweredBy ? (
+                {brand.credit ? (
                   <span className="text-sm tracking-wide text-white/60">
-                    {brand.poweredBy}
+                    {brand.credit}
                   </span>
                 ) : null}
                 <span
                   className="brand-mark brand-mark-on-board"
                   role="img"
                   aria-label={
-                    brand.poweredBy
-                      ? `${brand.poweredBy} ${brand.productName}`
+                    brand.credit
+                      ? `${brand.credit} ${brand.productName}`
                       : brand.productName
                   }
                 />
