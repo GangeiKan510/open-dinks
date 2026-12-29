@@ -52,6 +52,20 @@ export function pathWithoutSearchParam(href: string, key: string): string {
   return `${url.pathname}${query ? `?${query}` : ""}${url.hash}`;
 }
 
+/**
+ * First-run plan dialog. A club receipt that is already waiting should leave
+ * the dashboard usable; the host can reopen plans from Compare plans.
+ */
+export function planChoiceDialogStartsOpen(input: {
+  pendingReceipt: boolean;
+  receiptJustSent: boolean;
+  reopenPlans: boolean;
+}): boolean {
+  if (input.receiptJustSent) return false;
+  if (input.reopenPlans) return true;
+  return !input.pendingReceipt;
+}
+
 /** PayMongo's return URL should not reopen the plans dialog. */
 export function billingNoticeOpensPlans(code: string | undefined): boolean {
   if (code === "success" || code === "cancel" || code === "proof") return false;

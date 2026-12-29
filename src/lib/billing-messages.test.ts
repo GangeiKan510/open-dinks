@@ -2,11 +2,55 @@ import { describe, expect, it } from "vitest";
 import {
   billingNoticeOpensPlans,
   pathWithoutSearchParam,
+  planChoiceDialogStartsOpen,
   paymentReceivedCopy,
   clubPlanStatusCopy,
   openPlayPausedCopy,
   receiptSentCopy,
 } from "./billing-messages";
+
+describe("planChoiceDialogStartsOpen", () => {
+  it("opens the first-run plan dialog until a receipt is waiting", () => {
+    expect(
+      planChoiceDialogStartsOpen({
+        pendingReceipt: false,
+        receiptJustSent: false,
+        reopenPlans: false,
+      }),
+    ).toBe(true);
+    expect(
+      planChoiceDialogStartsOpen({
+        pendingReceipt: true,
+        receiptJustSent: false,
+        reopenPlans: false,
+      }),
+    ).toBe(false);
+    expect(
+      planChoiceDialogStartsOpen({
+        pendingReceipt: false,
+        receiptJustSent: true,
+        reopenPlans: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("reopens the plan dialog for a billing error or a plans=open return", () => {
+    expect(
+      planChoiceDialogStartsOpen({
+        pendingReceipt: true,
+        receiptJustSent: false,
+        reopenPlans: true,
+      }),
+    ).toBe(true);
+    expect(
+      planChoiceDialogStartsOpen({
+        pendingReceipt: true,
+        receiptJustSent: true,
+        reopenPlans: true,
+      }),
+    ).toBe(false);
+  });
+});
 
 describe("billing notices", () => {
   it("keeps the PayMongo return on the dashboard", () => {
