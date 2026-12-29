@@ -54,8 +54,22 @@ const CATEGORY_KEYS = [
   "phase",
 ] as const satisfies readonly (keyof TournamentState)[];
 
+function canonicalJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalJson);
+  if (!value || typeof value !== "object") return value ?? null;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, nested]) => nested !== undefined)
+    .sort(([left], [right]) => left.localeCompare(right));
+  return Object.fromEntries(
+    entries.map(([key, nested]) => [key, canonicalJson(nested)]),
+  );
+}
+
 function sameJson(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+  return (
+    JSON.stringify(canonicalJson(left ?? null)) ===
+    JSON.stringify(canonicalJson(right ?? null))
+  );
 }
 
 function pick3<T>(
