@@ -28,6 +28,7 @@ export default async function TournamentBoardTokenPage({
       initialEvent={tournament.event}
       publicToken={tournament.publicToken}
       canShareScoreboard={canShareScoreboard}
+      clubName={tournament.clubName}
     />
   );
 }

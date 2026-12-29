@@ -15,10 +15,15 @@ import {
   setCategoryCourts,
   setDrawSettings,
   swapMatches,
+  undoUnscoredDraw,
   type TournamentEvent,
   type TournamentMatch,
 } from "@/engine/tournament";
 import { mergeDirectorSave } from "./director-merge";
+import {
+  tournamentEventFromDocument,
+  tournamentEventToJson,
+} from "./tournament-document";
 
 function liveScore(
   match: TournamentMatch,
@@ -352,4 +357,76 @@ describe("mergeDirectorSave", () => {
     expect(merged.event.categories[0]!.teams[0]!.club).toBe("North");
     expect(merged.event.categories[0]!.matches[0]!.live?.scoreA).toBe(8);
   });
+
+  it("undoes a just-built draw after jsonb reorders document keys", () => {
+    const setup = fromJsonb(setupEvent());
+    const built = commitCategory(
+      setup,
+      setup.activeCategoryId,
+      generateGroups(setup.categories[0]!),
+    );
+    const latest = fromJsonb(built);
+    const local = commitCategory(
+      built,
+      built.activeCategoryId,
+      undoUnscoredDraw(built.categories[0]!),
+    );
+
+    const merged = mergeDirectorSave(built, local, latest);
+    expect(merged.ok).toBe(true);
+    if (!merged.ok) return;
+    expect(merged.event.categories[0]!.phase).toBe("setup");
+    expect(merged.event.categories[0]!.matches).toEqual([]);
+  });
+
+  it("still refuses to undo after jsonb reorder when a score landed", () => {
+    const setup = fromJsonb(setupEvent());
+    const built = commitCategory(
+      setup,
+      setup.activeCategoryId,
+      generateGroups(setup.categories[0]!),
+    );
+    const latest = fromJsonb(withLiveScore(built));
+    const local = commitCategory(
+      built,
+      built.activeCategoryId,
+      undoUnscoredDraw(built.categories[0]!),
+    );
+
+    expect(mergeDirectorSave(built, local, latest).ok).toBe(false);
+  });
 });
+
+function setupEvent(): TournamentEvent {
+  let state = createTournament({ division: "Open" });
+  state = addTeam(state, "Ada", "Bea");
+  state = addTeam(state, "Cara", "Dia");
+  state = addTeam(state, "Eve", "Fay");
+  state = addTeam(state, "Gia", "Hope");
+  return {
+    ...createTournamentEvent({ division: "Open" }),
+    categories: [state],
+    activeCategoryId: state.id,
+  };
+}
+
+/** Postgres jsonb does not keep insertion order; PostgREST returns sorted keys. */
+function jsonbOrder(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(jsonbOrder);
+  if (!value || typeof value !== "object") return value;
+  const entries = Object.entries(value as Record<string, unknown>).sort(
+    ([left], [right]) =>
+      left.length - right.length || left.localeCompare(right),
+  );
+  return Object.fromEntries(
+    entries.map(([key, nested]) => [key, jsonbOrder(nested)]),
+  );
+}
+
+function fromJsonb(event: TournamentEvent): TournamentEvent {
+  const loaded = tournamentEventFromDocument(
+    jsonbOrder(tournamentEventToJson(event)),
+  );
+  if (!loaded) throw new Error("jsonb load failed");
+  return loaded;
+}

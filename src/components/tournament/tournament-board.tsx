@@ -36,7 +36,7 @@ import {
   type TournamentSponsor,
   type TournamentState,
 } from "@/engine/tournament";
-import { PRODUCT_NAME } from "@/lib/facility";
+import { boardBrandLockup } from "@/lib/facility";
 import { PODIUM_MEDAL_MARK } from "@/lib/podium-medal";
 import { scoreboardQrDownloadName } from "@/lib/scoreboard-qr";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
@@ -48,12 +48,15 @@ export function TournamentBoard({
   initialEvent,
   publicToken = "",
   canShareScoreboard = false,
+  clubName = null,
 }: {
   tournamentId: string;
   initialEvent: TournamentEvent;
   publicToken?: string;
   canShareScoreboard?: boolean;
+  clubName?: string | null;
 }) {
+  const brand = boardBrandLockup(clubName);
   const [event, setEvent] = useState(initialEvent);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [courtCategoryId, setCourtCategoryId] = useState<string | null>(null);
@@ -148,11 +151,29 @@ export function TournamentBoard({
       >
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-6">
           <div>
-            <span
-              className="brand-mark brand-mark-on-board"
-              role="img"
-              aria-label={PRODUCT_NAME}
-            />
+            <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+              {brand.clubName ? (
+                <p className="font-[family-name:var(--font-display)] text-2xl leading-none text-[color-mix(in_srgb,var(--highlight)_62%,var(--paper))] md:text-3xl">
+                  {brand.clubName}
+                </p>
+              ) : null}
+              <div className="flex items-center gap-2 pb-0.5">
+                {brand.poweredBy ? (
+                  <span className="text-sm tracking-wide text-white/60">
+                    {brand.poweredBy}
+                  </span>
+                ) : null}
+                <span
+                  className="brand-mark brand-mark-on-board"
+                  role="img"
+                  aria-label={
+                    brand.poweredBy
+                      ? `${brand.poweredBy} ${brand.productName}`
+                      : brand.productName
+                  }
+                />
+              </div>
+            </div>
             <h1 className="mt-3 font-[family-name:var(--font-display)] text-4xl md:text-6xl">
               {event.name.trim() || "Club tournament"}
             </h1>
