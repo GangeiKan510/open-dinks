@@ -2,7 +2,12 @@
 
 import { useEffect } from "react";
 import type { EngineState } from "@/engine";
-import { activeCourtBooking, occupiedMatches, playerName } from "@/engine";
+import {
+  activeCourtBooking,
+  occupiedMatches,
+  orderedWaitingPlayers,
+  playerName,
+} from "@/engine";
 import { BookingWindow } from "@/components/session/booking-window";
 import { CourtAnnouncer } from "@/components/session/court-announcer";
 import { CourtTimer } from "@/components/session/court-timer";
@@ -25,7 +30,7 @@ export function Wallboard({
   venueTimezone?: string;
 }) {
   const courts = occupiedMatches(state);
-  const waiting = state.players.filter((p) => p.status === "waiting");
+  const waiting = orderedWaitingPlayers(state);
   const race = sessionRace(state);
 
   useEffect(() => {

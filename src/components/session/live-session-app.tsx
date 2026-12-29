@@ -32,9 +32,13 @@ import { createClient } from "@/lib/supabase/client";
 import { createCoalescedAsync } from "@/lib/coalesce-async";
 import { dbToEngineState } from "@/lib/session-mapper";
 import { BOOKING_TICK_MS } from "@/lib/bookings";
-import { loadSessionLiveRows } from "@/lib/session-live-rows";
+import {
+  loadSessionLiveRows,
+  mergeLiveSessionRefresh,
+} from "@/lib/session-live-rows";
 import {
   isLiveSessionRealtimeEvent,
+  LIVE_SESSION_POLL_MS,
   LIVE_SESSION_REALTIME_TABLES,
 } from "@/lib/session-realtime";
 import type { FacilityConfig } from "@/lib/facility";
@@ -129,19 +133,11 @@ export function LiveSessionApp({
       .single();
     if (!session) return;
 
-    const { bookingsFresh, ...rows } = await loadSessionLiveRows(
-      supabase,
-      session,
-    );
+    const rows = await loadSessionLiveRows(supabase, session);
 
     setBundle((prev) => ({
       session,
-      ...rows,
-      // A signed-out refresh cannot see court rows until the public policy
-      // is applied. Keep the names the server already loaded.
-      courts: rows.courts.length > 0 ? rows.courts : prev.courts,
-      // A failed bookings read must not replace the host's names with "Reserved".
-      bookings: bookingsFresh ? rows.bookings : prev.bookings,
+      ...mergeLiveSessionRefresh(prev, rows),
       facility: prev.facility,
       venueTimezone: prev.venueTimezone,
     }));
@@ -177,12 +173,29 @@ export function LiveSessionApp({
         },
       );
     }
-    channel.subscribe();
+    channel.subscribe((status) => {
+      if (status === "SUBSCRIBED") void scheduleRefresh();
+    });
 
     return () => {
       void supabase.removeChannel(channel);
     };
   }, [token, scheduleRefresh]);
+
+  useEffect(() => {
+    if (ended) return;
+    const poll = window.setInterval(() => {
+      void scheduleRefresh();
+    }, LIVE_SESSION_POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void scheduleRefresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [ended, scheduleRefresh]);
 
   function dispatch(action: EngineAction) {
     let payload: HostDispatch | null = null;

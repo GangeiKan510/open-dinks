@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { updateAccountThemeAction } from "@/app/actions/theme";
 import {
@@ -14,6 +14,10 @@ export function ThemePicker({ theme }: { theme: ThemeId }) {
   const [selected, setSelected] = useState(theme);
   const [, startTransition] = useTransition();
   const request = useRef(theme);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
 
   function choose(next: ThemeId) {
     if (next === request.current) return;
