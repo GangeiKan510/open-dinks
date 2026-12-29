@@ -36,6 +36,23 @@ export function formatBrandTitle(facility?: FacilityConfig | null): string {
   return `${PRODUCT_NAME} | ${facility.name.trim()}`;
 }
 
+/** Scoreboard lockup: club name first, then powered by Picklrz. */
+export function boardBrandLockup(clubName?: string | null): {
+  clubName: string | null;
+  poweredBy: string | null;
+  productName: string;
+} {
+  const name = clubName?.trim() ?? "";
+  if (!name) {
+    return { clubName: null, poweredBy: null, productName: PRODUCT_NAME };
+  }
+  return {
+    clubName: name,
+    poweredBy: "powered by",
+    productName: PRODUCT_NAME,
+  };
+}
+
 /** Document / browser title, optionally with a page segment. */
 export function formatDocumentTitle(
   page?: string,
