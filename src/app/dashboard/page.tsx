@@ -526,7 +526,7 @@ export default async function DashboardPage({
       today={localDateISO(venue.timezone, new Date())}
       notice={billingNoticeOpensPlans(billingCode) ? billingNotice : null}
       statusNotice={billingNotice}
-      defaultOpen={openPlans && !access.awaitingPlanChoice}
+      defaultOpen={openPlans}
       gcash={gcashPayee()}
       proofs={proofs}
       catalog={catalog}
@@ -566,7 +566,7 @@ export default async function DashboardPage({
           <PaymentReceivedDialog message={paymentReceivedCopy(payment)} />
         ) : null}
 
-        {billingCode === "proof" && !access.awaitingPlanChoice ? (
+        {billingCode === "proof" ? (
           <ReceiptSentDialog
             message={receiptSentCopy(
               proofs.find((proof) => proof.status === "pending")?.kind === "day"
@@ -696,7 +696,7 @@ export default async function DashboardPage({
             bookingLocked: access.schemaReady && !access.booking,
           }}
           subscription={
-            access.schemaReady && !access.awaitingPlanChoice ? (
+            access.schemaReady ? (
               <PlanSummary />
             ) : (
               <p className="text-sm text-[var(--muted)]">
