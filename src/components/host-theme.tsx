@@ -1,7 +1,12 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
-import { THEME_COOKIE, resolveTheme, type ThemeId } from "@/lib/theme";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  hostThemeInlineScript,
+  hostThemeScriptType,
+  restoreVisitorTheme,
+} from "@/lib/host-theme";
+import { THEME_COOKIE, THEME_STORAGE_KEY, type ThemeId } from "@/lib/theme";
 
 function cookieTheme(): string | undefined {
   const parts = document.cookie.split(";");
@@ -12,6 +17,14 @@ function cookieTheme(): string | undefined {
   return undefined;
 }
 
+function storedTheme(): string | null {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 /** Paints a shared board with the host theme without saving it on the visitor. */
 export function HostTheme({
   theme,
@@ -20,19 +33,30 @@ export function HostTheme({
   theme: ThemeId;
   children: ReactNode;
 }) {
-  useEffect(() => {
+  const capturedTheme = useRef<string | undefined>(undefined);
+
+  useLayoutEffect(() => {
     const root = document.documentElement;
+    if (capturedTheme.current === undefined) {
+      capturedTheme.current = root.dataset.theme;
+    }
     root.dataset.theme = theme;
     return () => {
-      root.dataset.theme = resolveTheme(cookieTheme());
+      root.dataset.theme = restoreVisitorTheme({
+        cookie: cookieTheme(),
+        stored: storedTheme(),
+        captured: capturedTheme.current,
+      });
     };
   }, [theme]);
 
   return (
     <>
       <script
+        type={hostThemeScriptType(typeof window === "undefined")}
+        suppressHydrationWarning
         dangerouslySetInnerHTML={{
-          __html: `document.documentElement.dataset.theme=${JSON.stringify(theme)};`,
+          __html: hostThemeInlineScript(theme),
         }}
       />
       <div data-theme={theme} className="contents">

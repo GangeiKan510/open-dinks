@@ -1,6 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { shouldRefreshAuthSession } from "@/lib/middleware-paths";
+import {
+  PATHNAME_HEADER,
+  shouldRefreshAuthSession,
+} from "@/lib/middleware-paths";
 import {
   OPERATOR_COOKIE,
   OPERATOR_HOME,
@@ -23,6 +26,14 @@ function redirectWithCookies(
     response.cookies.set(cookie);
   });
   return response;
+}
+
+function nextWithPathname(request: NextRequest) {
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set(PATHNAME_HEADER, request.nextUrl.pathname);
+  return NextResponse.next({
+    request: { headers: requestHeaders },
+  });
 }
 
 function applyOperatorCookie(
@@ -61,7 +72,7 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  let supabaseResponse = NextResponse.next({ request });
+  let supabaseResponse = nextWithPathname(request);
   if (!shouldRefreshAuthSession(pathname)) {
     return supabaseResponse;
   }
@@ -81,7 +92,7 @@ export async function updateSession(request: NextRequest) {
         cookiesToSet.forEach(({ name, value }) =>
           request.cookies.set(name, value),
         );
-        supabaseResponse = NextResponse.next({ request });
+        supabaseResponse = nextWithPathname(request);
         cookiesToSet.forEach(({ name, value, options }) =>
           supabaseResponse.cookies.set(name, value, options),
         );

@@ -67,3 +67,6 @@ export const LIVE_SESSION_REALTIME_TABLES = [
   "bookings",
   "coaching_bookings",
 ] as const;
+
+/** Public screens reload this often so a missed realtime event cannot sit stale. */
+export const LIVE_SESSION_POLL_MS = 2000;

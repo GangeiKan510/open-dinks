@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { useFormStatus } from "react-dom";
 import { ChevronDown, Radio } from "lucide-react";
 import { createSessionAction } from "@/app/actions/session";
 import { Button } from "@/components/ui/button";
@@ -297,11 +298,19 @@ export function OpenPlaySetupForm({
         </p>
       </div>
 
-      <Button type="submit" size="lg">
-        <Radio className="h-4 w-4 shrink-0" aria-hidden />
-        Go live
-      </Button>
+      <GoLiveSubmit />
     </form>
+  );
+}
+
+function GoLiveSubmit() {
+  const { pending } = useFormStatus();
+
+  return (
+    <Button type="submit" size="lg" loading={pending}>
+      {pending ? null : <Radio className="h-4 w-4 shrink-0" aria-hidden />}
+      {pending ? "Going live…" : "Go live"}
+    </Button>
   );
 }
 

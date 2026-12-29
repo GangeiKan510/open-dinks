@@ -22,10 +22,12 @@ export const THEME_OPTIONS: ReadonlyArray<{
 
 const THEME_ID_SET: ReadonlySet<string> = new Set(THEME_IDS);
 
+export function isThemeId(value: unknown): value is ThemeId {
+  return typeof value === "string" && THEME_ID_SET.has(value);
+}
+
 export function parseTheme(value: unknown): ThemeId {
-  if (typeof value === "string" && THEME_ID_SET.has(value)) {
-    return value as ThemeId;
-  }
+  if (isThemeId(value)) return value;
   return DEFAULT_THEME;
 }
 

@@ -1,12 +1,19 @@
 import type { Metadata, Viewport } from "next";
 import { Bebas_Neue, Outfit } from "next/font/google";
 import localFont from "next/font/local";
-import { cookies } from "next/headers";
+import { headers } from "next/headers";
 import { Toaster } from "sonner";
+import { VisitorThemeSync } from "@/components/visitor-theme-sync";
 import { siteUrl } from "@/lib/env";
 import { formatDocumentTitle, PRODUCT_NAME } from "@/lib/facility";
+import { loadSignedInTheme } from "@/lib/account-theme-server";
+import { loadPublicBoardTheme } from "@/lib/host-theme-server";
+import {
+  PATHNAME_HEADER,
+  publicBoardThemeRequest,
+  shouldSyncVisitorTheme,
+} from "@/lib/middleware-paths";
 import { SITE_DESCRIPTION } from "@/lib/seo";
-import { resolveTheme, THEME_COOKIE } from "@/lib/theme";
 import "./globals.css";
 
 const logo = localFont({
@@ -71,15 +78,23 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const theme = resolveTheme((await cookies()).get(THEME_COOKIE)?.value);
+  const pathname = (await headers()).get(PATHNAME_HEADER) ?? "";
+  const board = publicBoardThemeRequest(pathname);
+  const theme = board
+    ? await loadPublicBoardTheme(board)
+    : await loadSignedInTheme();
 
   return (
     <html
       lang="en"
       data-theme={theme}
+      suppressHydrationWarning
       className={`${logo.variable} ${display.variable} ${body.variable} h-full`}
     >
       <body className="min-h-full antialiased">
+        {shouldSyncVisitorTheme(pathname) ? (
+          <VisitorThemeSync theme={theme} />
+        ) : null}
         {children}
         <Toaster richColors position="top-center" />
       </body>
