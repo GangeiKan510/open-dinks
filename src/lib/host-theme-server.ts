@@ -119,3 +119,16 @@ export function loadUmpireBoardTheme(token: string): Promise<ThemeId> {
 export function loadSessionBoardTheme(token: string): Promise<ThemeId> {
   return themeFromRpc("session_public_theme", token);
 }
+
+export function loadPublicBoardTheme(request: {
+  kind: "session" | "tournament-board" | "tournament-umpire";
+  token: string;
+}): Promise<ThemeId> {
+  if (request.kind === "tournament-board") {
+    return loadTournamentBoardTheme(request.token);
+  }
+  if (request.kind === "tournament-umpire") {
+    return loadUmpireBoardTheme(request.token);
+  }
+  return loadSessionBoardTheme(request.token);
+}

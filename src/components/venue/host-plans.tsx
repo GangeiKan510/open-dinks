@@ -48,6 +48,7 @@ import {
 import {
   BILLING_ERROR_MESSAGES,
   clubPlanStatusCopy,
+  planChoiceDialogStartsOpen,
   receiptSentCopy,
 } from "@/lib/billing-messages";
 import { formatCheckoutPesos } from "@/lib/discounts";
@@ -186,14 +187,22 @@ export function PlansProvider({
   catalog: PlanCatalog;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
   const pendingReceipt = proofs.some((proof) => proof.status === "pending");
-  const hadPendingReceipt = useRef(pendingReceipt);
   const receiptSent = statusNotice === BILLING_ERROR_MESSAGES.proof;
+  const [open, setOpen] = useState(
+    access.awaitingPlanChoice
+      ? planChoiceDialogStartsOpen({
+          pendingReceipt,
+          receiptJustSent: receiptSent,
+          reopenPlans: defaultOpen,
+        })
+      : defaultOpen,
+  );
+  const hadPendingReceipt = useRef(pendingReceipt);
   const [trackedReceipt, setTrackedReceipt] = useState(receiptSent);
   if (receiptSent !== trackedReceipt) {
     setTrackedReceipt(receiptSent);
-    if (receiptSent && !access.awaitingPlanChoice) setOpen(false);
+    if (receiptSent) setOpen(false);
   }
 
   useEffect(() => {
@@ -215,6 +224,8 @@ export function PlansProvider({
       {children}
       {access.awaitingPlanChoice ? (
         <PlanChoiceDialog
+          open={open}
+          onOpenChange={setOpen}
           today={today}
           notice={receiptSent ? null : statusNotice}
           receiptSent={receiptSent}
@@ -484,10 +495,14 @@ export function OpenPlansButton({
 }
 
 function PlanChoiceDialog({
+  open,
+  onOpenChange,
   today,
   notice,
   receiptSent,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   today: string;
   notice: string | null;
   receiptSent: boolean;
@@ -495,6 +510,11 @@ function PlanChoiceDialog({
   const { catalog } = usePlans();
   const clubPrice = formatPeso(catalog.clubMonthlyPhp);
   const [checkout, setCheckout] = useState<CheckoutKind | null>(null);
+  const [trackedOpen, setTrackedOpen] = useState(open);
+  if (open !== trackedOpen) {
+    setTrackedOpen(open);
+    if (!open) setCheckout(null);
+  }
   const sent = receiptSent && checkout != null;
   const heading =
     checkout && receiptSent
@@ -504,18 +524,17 @@ function PlanChoiceDialog({
           plansDetail: `Pick one to continue. A ${TRIAL_DAYS}-day trial or a club month opens open play and booking. Tournament days are separate.`,
         });
 
+  function handleOpenChange(next: boolean) {
+    if (!next) setCheckout(null);
+    onOpenChange(next);
+  }
+
   return (
-    <Dialog open onOpenChange={() => {}}>
-      <DialogContent
-        showCloseButton={false}
-        className={sent ? "max-w-md" : "max-w-4xl"}
-        onEscapeKeyDown={(event) => event.preventDefault()}
-        onPointerDownOutside={(event) => event.preventDefault()}
-        onInteractOutside={(event) => event.preventDefault()}
-      >
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className={sent ? "max-w-md" : "max-w-4xl"}>
         {sent ? <PaymentSentMark /> : null}
         <DialogHeader
-          className={sent ? "items-center px-6 pr-6 text-center" : "pr-0"}
+          className={sent ? "items-center px-6 pr-6 text-center" : undefined}
         >
           <DialogTitle className="font-[family-name:var(--font-display)] text-2xl">
             {heading.title}
@@ -622,7 +641,14 @@ function PlanChoiceDialog({
             </div>
           )}
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleOpenChange(false)}
+            >
+              Close
+            </Button>
             <SignOutButton />
           </div>
         </FormBusyProvider>

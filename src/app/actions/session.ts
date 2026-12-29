@@ -14,7 +14,7 @@ import { type HostDispatch, renameNewMatches } from "@/lib/host-dispatch";
 import { loadAccountVenue } from "@/lib/account-venue";
 import { ensureSingleLiveSession } from "@/lib/live-session";
 import { dbToEngineState } from "@/lib/session-mapper";
-import { loadSessionLiveRows } from "@/lib/session-live-rows";
+import { liveRowsAreFresh, loadSessionLiveRows } from "@/lib/session-live-rows";
 import { planSessionPersist } from "@/lib/session-persist";
 import { loadFeatureAccess } from "@/lib/billing-server";
 import { normalizeCourtCount } from "@/lib/court-count";
@@ -145,18 +145,28 @@ async function loadSessionBundleForPersist(token: string) {
   return { supabase, session, ...rows };
 }
 
+type PersistBundle = NonNullable<
+  Awaited<ReturnType<typeof loadSessionBundleForPersist>>
+>;
+
 async function persistEngineDiff(
   token: string,
   mutate: (
     state: ReturnType<typeof dbToEngineState>,
   ) => ReturnType<typeof dbToEngineState>,
+  preloaded?: PersistBundle,
 ) {
-  const bundle = await loadSessionBundleForPersist(token);
+  const bundle = preloaded ?? (await loadSessionBundleForPersist(token));
   if (!bundle) return { error: "Session not found" };
+  if (!liveRowsAreFresh(bundle)) {
+    return { error: "Could not save that action" };
+  }
 
   const { supabase } = bundle;
-  const denied = await assertSessionHost(supabase, bundle.session.venue_id);
-  if (denied) return denied;
+  if (!preloaded) {
+    const denied = await assertSessionHost(supabase, bundle.session.venue_id);
+    if (denied) return denied;
+  }
   const before = dbToEngineState(bundle);
   const after = mutate(before);
   const plan = planSessionPersist({
@@ -185,7 +195,7 @@ async function persistEngineDiff(
   );
   for (const row of inserted) {
     if (row.error || !row.data) {
-      return { error: row.error?.message ?? "Failed to check in player" };
+      return { error: "Failed to check in player" };
     }
     idMap.set(row.insert.tempId, row.data.id);
   }
@@ -209,7 +219,7 @@ async function persistEngineDiff(
     ];
   });
 
-  await Promise.all([
+  const playerWrites = await Promise.all([
     ...plan.playerUpdates.map(({ id, patch }) =>
       supabase
         .from("session_players")
@@ -226,8 +236,11 @@ async function persistEngineDiff(
       supabase.from("session_players").update(patch).eq("id", id),
     ),
   ]);
+  if (playerWrites.some((result) => result.error)) {
+    return { error: "Could not save that action" };
+  }
 
-  await Promise.all(
+  const matchWrites = await Promise.all(
     plan.matchUpdates.map(({ id, patch }) =>
       supabase
         .from("matches")
@@ -239,9 +252,16 @@ async function persistEngineDiff(
         .eq("id", id),
     ),
   );
+  if (matchWrites.some((result) => result.error)) {
+    return { error: "Could not save that action" };
+  }
 
   if (plan.matchDeletes.length > 0) {
-    await supabase.from("matches").delete().in("id", plan.matchDeletes);
+    const { error } = await supabase
+      .from("matches")
+      .delete()
+      .in("id", plan.matchDeletes);
+    if (error) return { error: "Could not save that action" };
   }
 
   const newEngineMatchIds = after.matches
@@ -279,14 +299,15 @@ async function persistEngineDiff(
   }
 
   if (plan.sessionPatch) {
-    await supabase
+    const { error } = await supabase
       .from("sessions")
       .update(plan.sessionPatch)
       .eq("id", bundle.session.id);
+    if (error) return { error: "Could not save that action" };
   }
 
   if (plan.pairingUpserts.length > 0) {
-    await supabase.from("pairing_history").upsert(
+    const { error } = await supabase.from("pairing_history").upsert(
       plan.pairingUpserts.map((row) => {
         const playerA = mapId(row.player_a);
         const playerB = mapId(row.player_b);
@@ -299,6 +320,7 @@ async function persistEngineDiff(
         };
       }),
     );
+    if (error) return { error: "Could not save that action" };
   }
 
   // Host, player, and board views refresh themselves, so the click returns
@@ -315,34 +337,37 @@ export async function hostDispatchAction(
   action: HostDispatch,
   matchIds: string[] = [],
 ) {
-  const supabase = await createClient();
-  const { data: session } = await supabase
-    .from("sessions")
-    .select("venue_id, status")
-    .eq("public_token", token)
-    .maybeSingle();
-  if (
-    session?.status === "live" &&
-    (await openPlayLocked(supabase, session.venue_id))
-  ) {
-    return { error: BILLING_ERROR_MESSAGES.openPlay };
-  }
+  const bundle = await loadSessionBundleForPersist(token);
+  if (!bundle) return { error: "Session not found" };
 
-  return persistEngineDiff(token, (state) => {
-    const after =
-      action.type === "CHECK_IN"
-        ? reduce(state, {
-            type: "CHECK_IN",
-            player: {
-              id: action.playerId,
-              name: action.name,
-              skill: action.skill,
-              gender: action.gender ?? null,
-            },
-          })
-        : reduce(state, action);
-    return renameNewMatches(state, after, matchIds);
-  });
+  const [denied, locked] = await Promise.all([
+    assertSessionHost(bundle.supabase, bundle.session.venue_id),
+    bundle.session.status === "live"
+      ? openPlayLocked(bundle.supabase, bundle.session.venue_id)
+      : Promise.resolve(false),
+  ]);
+  if (denied) return denied;
+  if (locked) return { error: BILLING_ERROR_MESSAGES.openPlay };
+
+  return persistEngineDiff(
+    token,
+    (state) => {
+      const after =
+        action.type === "CHECK_IN"
+          ? reduce(state, {
+              type: "CHECK_IN",
+              player: {
+                id: action.playerId,
+                name: action.name,
+                skill: action.skill,
+                gender: action.gender ?? null,
+              },
+            })
+          : reduce(state, action);
+      return renameNewMatches(state, after, matchIds);
+    },
+    bundle,
+  );
 }
 
 export async function endLiveSessionFormAction(

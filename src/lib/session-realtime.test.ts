@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { isLiveSessionRealtimeEvent } from "./session-realtime";
+import {
+  isLiveSessionRealtimeEvent,
+  LIVE_SESSION_POLL_MS,
+} from "./session-realtime";
 
 const session = { id: "session-1", venue_id: "venue-1" };
+
+describe("live session refresh", () => {
+  it("polls public screens within a few seconds", () => {
+    expect(LIVE_SESSION_POLL_MS).toBe(2000);
+  });
+});
 
 describe("isLiveSessionRealtimeEvent", () => {
   it("accepts player and match rows for this session", () => {
