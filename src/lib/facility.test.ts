@@ -38,10 +38,10 @@ describe("facility branding", () => {
     expect(PRODUCT_NAME).toBe("Picklrz");
   });
 
-  it("puts the club name ahead of a powered-by Picklrz mark", () => {
+  it("puts the club name ahead of an on Picklrz mark", () => {
     expect(boardBrandLockup("The PickleGrounds")).toEqual({
       clubName: "The PickleGrounds",
-      poweredBy: "powered by",
+      credit: "on",
       productName: PRODUCT_NAME,
     });
   });
@@ -49,12 +49,12 @@ describe("facility branding", () => {
   it("keeps the Picklrz mark alone when the club name is missing", () => {
     expect(boardBrandLockup("")).toEqual({
       clubName: null,
-      poweredBy: null,
+      credit: null,
       productName: PRODUCT_NAME,
     });
     expect(boardBrandLockup(null)).toEqual({
       clubName: null,
-      poweredBy: null,
+      credit: null,
       productName: PRODUCT_NAME,
     });
   });
