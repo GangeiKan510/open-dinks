@@ -3,6 +3,7 @@ import {
   type TournamentEvent,
 } from "@/engine/tournament";
 import { loadAccountVenue } from "@/lib/account-venue";
+import { loadClubNameForOwner } from "@/lib/facility-server";
 import { loadFeatureAccess } from "@/lib/billing-server";
 import {
   formatTournamentDateList,
@@ -44,6 +45,7 @@ type TournamentRow = {
   public_token: string;
   document: unknown;
   updated_at?: string;
+  created_by?: string;
 };
 
 function readyFromRow(
@@ -261,14 +263,17 @@ export async function loadTournamentByUmpireToken(
   return { id: row.id, event };
 }
 
-export async function loadTournamentByToken(
-  token: string,
-): Promise<Extract<DirectorTournament, { status: "ready" }> | null> {
+export async function loadTournamentByToken(token: string): Promise<
+  | (Extract<DirectorTournament, { status: "ready" }> & {
+      clubName: string | null;
+    })
+  | null
+> {
   if (!isSupabaseConfigured()) return null;
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("tournaments")
-    .select("id, public_token, document, updated_at")
+    .select("id, public_token, document, updated_at, created_by")
     .eq("public_token", token)
     .maybeSingle();
   if (error || !data) {
@@ -276,7 +281,11 @@ export async function loadTournamentByToken(
     return null;
   }
   const ready = readyFromRow(data);
-  return ready.status === "ready" ? ready : null;
+  if (ready.status !== "ready") return null;
+  const clubName = data.created_by
+    ? await loadClubNameForOwner(data.created_by)
+    : null;
+  return { ...ready, clubName };
 }
 
 /** The signed-in account that owns this tournament can share its scoreboard. */
