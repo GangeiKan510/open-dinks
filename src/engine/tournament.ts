@@ -1371,7 +1371,7 @@ function ensureLive(
 function rallyStillOpening(live: RallyLive, format: TournamentFormat): boolean {
   const openingServer = format === "singles" ? 1 : 2;
   if (live.scoreA !== 0 || live.scoreB !== 0) return false;
-  if (live.server !== openingServer) return false;
+  if (live.serving != null && live.server !== openingServer) return false;
   return live.past.every((snap) => {
     if (snap.scoreA !== 0 || snap.scoreB !== 0) return false;
     if (snap.serving == null) return true;
@@ -1461,7 +1461,8 @@ export function umpireChooseSide(
   const live = ensureLive(match, state.format);
   const startPlayer = side === "a" ? live.firstServerA : live.firstServerB;
   const openingKnown = live.openingSide === "a" || live.openingSide === "b";
-  const openingServe = rallyStillOpening(live, state.format);
+  const openingServe =
+    live.serving == null || rallyStillOpening(live, state.format);
   const openingSide = openingServe
     ? side
     : openingKnown
