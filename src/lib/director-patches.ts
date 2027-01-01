@@ -26,6 +26,8 @@ export interface DirectorDeskPatch {
   activeCategoryId?: string;
   clubs?: string[];
   sponsors?: TournamentEvent["sponsors"];
+  regularTimeoutSeconds?: number;
+  medicalTimeoutSeconds?: number;
   categories?: DirectorCategoryPatch[];
 }
 
@@ -63,6 +65,8 @@ export function withoutDirectorDeskFields(
     activeCategoryId: "",
     clubs: [],
     sponsors: [],
+    regularTimeoutSeconds: 0,
+    medicalTimeoutSeconds: 0,
     categories: event.categories.map(deskCategory),
   };
 }
@@ -109,6 +113,12 @@ export function directorDeskPatch(
   if (!sameJson(before.clubs, after.clubs)) patch.clubs = after.clubs;
   if (!sameJson(before.sponsors, after.sponsors)) {
     patch.sponsors = after.sponsors;
+  }
+  if (before.regularTimeoutSeconds !== after.regularTimeoutSeconds) {
+    patch.regularTimeoutSeconds = after.regularTimeoutSeconds;
+  }
+  if (before.medicalTimeoutSeconds !== after.medicalTimeoutSeconds) {
+    patch.medicalTimeoutSeconds = after.medicalTimeoutSeconds;
   }
 
   const categories: DirectorCategoryPatch[] = [];
@@ -190,6 +200,10 @@ export function applyDirectorDeskPatch(
     activeCategoryId: patch.activeCategoryId ?? event.activeCategoryId,
     clubs: patch.clubs ?? event.clubs,
     sponsors: patch.sponsors ?? event.sponsors,
+    regularTimeoutSeconds:
+      patch.regularTimeoutSeconds ?? event.regularTimeoutSeconds,
+    medicalTimeoutSeconds:
+      patch.medicalTimeoutSeconds ?? event.medicalTimeoutSeconds,
     categories,
   };
 }

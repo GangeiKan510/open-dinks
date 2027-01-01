@@ -33,20 +33,42 @@ export interface RallySnapshot {
   scoreB: number;
   serving: RallySide | null;
   server: 1 | 2;
+  /** Player serving on this rally. Absent on older live scores. */
+  servingPlayer?: 0 | 1 | null;
 }
 
 /** Rally in progress. Doubles starts on the second server. */
+export type TimeoutKind = "regular" | "medical";
+
+export interface MatchTimeout {
+  kind: TimeoutKind;
+  startedAt: number;
+  durationSeconds: number;
+}
+
+export const DEFAULT_REGULAR_TIMEOUT_SECONDS = 120;
+export const DEFAULT_MEDICAL_TIMEOUT_SECONDS = 900;
+export const MIN_TIMEOUT_SECONDS = 30;
+export const MAX_REGULAR_TIMEOUT_SECONDS = 10 * 60;
+export const MAX_MEDICAL_TIMEOUT_SECONDS = 30 * 60;
+
 export interface RallyLive extends RallySnapshot {
   gameIndex: number;
   past: RallySnapshot[];
-  /** Which player on team A is that team's first server. */
+  /** Which player on team A the umpire marked to serve first. */
   firstServerA: 0 | 1 | null;
-  /** Which player on team B is that team's first server. */
+  /** Which player on team B the umpire marked to serve first. */
   firstServerB: 0 | 1 | null;
+  /** Team that served the opening rally. Absent on older live scores. */
+  openingSide?: RallySide | null;
+  /** Player serving now. The umpire's tap sets this on the serving team. */
+  servingPlayer?: 0 | 1 | null;
   /** Name entered at the start of this game. */
   umpireName: string | null;
   /** Phone that entered `umpireName` for this game. */
   umpireId: string | null;
+  /** Timeout in progress. Absent or null when play is running. */
+  timeout?: MatchTimeout | null;
 }
 
 export interface TournamentGroup {
@@ -182,6 +204,10 @@ export interface TournamentEvent {
   clubs: string[];
   /** Logos shown on the public scoreboard. */
   sponsors: TournamentSponsor[];
+  /** Regular timeout length. Default 2 minutes. */
+  regularTimeoutSeconds: number;
+  /** Medical timeout length. Default 15 minutes. */
+  medicalTimeoutSeconds: number;
 }
 
 export const SPONSOR_TIERS = [
@@ -1322,8 +1348,11 @@ function freshLive(
     past: [],
     firstServerA: singles ? 0 : null,
     firstServerB: singles ? 0 : null,
+    openingSide: null,
+    servingPlayer: null,
     umpireName: null,
     umpireId: null,
+    timeout: null,
   };
 }
 
@@ -1344,6 +1373,7 @@ function remember(live: RallyLive): RallySnapshot[] {
       scoreB: live.scoreB,
       serving: live.serving,
       server: live.server,
+      servingPlayer: live.servingPlayer ?? null,
     },
   ];
   return past.length > 40 ? past.slice(past.length - 40) : past;
@@ -1377,6 +1407,34 @@ export function liveServeMark(
   return { dots: 1, label: "1st server" };
 }
 
+function partnerIndex(playerIndex: 0 | 1): 0 | 1 {
+  return playerIndex === 0 ? 1 : 0;
+}
+
+/**
+ * Who is serving now. The umpire taps the player who serves first.
+ * Doubles opens on the second server, so that opening team starts with
+ * the player who was tapped. After that, server 1 is the other player
+ * on the opening team, and the first player on the team that received.
+ * Older live scores with no opening side keep the previous rotation.
+ */
+export function servingPlayerIndex(
+  startPlayer: 0 | 1 | null,
+  server: 1 | 2,
+  teamOpened: boolean | null,
+): 0 | 1 | null {
+  if (startPlayer == null) return null;
+  if (teamOpened == null) {
+    return server === 1 ? startPlayer : partnerIndex(startPlayer);
+  }
+  const officialFirst = teamOpened ? partnerIndex(startPlayer) : startPlayer;
+  return server === 1 ? officialFirst : partnerIndex(officialFirst);
+}
+
+function rallyUnstarted(live: RallyLive): boolean {
+  return live.scoreA === 0 && live.scoreB === 0 && live.past.length === 0;
+}
+
 /** The serving side for this rally. Doubles starts on server 2; singles on 1. */
 export function umpireChooseSide(
   state: TournamentState,
@@ -1388,15 +1446,19 @@ export function umpireChooseSide(
   const match = findMatch(state, matchId);
   assertCanOfficiate(state, match);
   assertCaller(match, umpireId, now);
+  assertNoTimeout(match);
   const live = ensureLive(match, state.format);
+  const startPlayer = side === "a" ? live.firstServerA : live.firstServerB;
   return writeLive(state, matchId, {
     ...live,
     past: remember(live),
     serving: side,
+    openingSide: rallyUnstarted(live) ? side : (live.openingSide ?? side),
+    servingPlayer: startPlayer,
   });
 }
 
-/** Marks which of the two players is that team's first server for this game. */
+/** Marks which player serves first for that team. */
 export function umpireSetFirstServer(
   state: TournamentState,
   matchId: string,
@@ -1408,6 +1470,7 @@ export function umpireSetFirstServer(
   const match = findMatch(state, matchId);
   assertCanOfficiate(state, match);
   assertCaller(match, umpireId, now);
+  assertNoTimeout(match);
   if (state.format === "singles") {
     if (playerIndex !== 0) {
       throw new TournamentError("Singles has only one player a side.");
@@ -1421,6 +1484,9 @@ export function umpireSetFirstServer(
     ...(side === "a"
       ? { firstServerA: playerIndex }
       : { firstServerB: playerIndex }),
+    servingPlayer: live.serving === side ? playerIndex : live.servingPlayer,
+    openingSide:
+      live.serving === side ? (live.openingSide ?? side) : live.openingSide,
   });
 }
 
@@ -1434,15 +1500,169 @@ export function umpireSetServer(
   const match = findMatch(state, matchId);
   assertCanOfficiate(state, match);
   assertCaller(match, umpireId, now);
+  assertNoTimeout(match);
   if (state.format === "singles" && server !== 1) {
     throw new TournamentError("Singles only uses one server.");
   }
   const live = ensureLive(match, state.format);
+  const current = resolvedServingPlayer(live);
   return writeLive(state, matchId, {
     ...live,
     past: remember(live),
     server,
+    servingPlayer:
+      server === live.server || current == null
+        ? current
+        : partnerIndex(current),
   });
+}
+
+function resolvedServingPlayer(live: RallyLive): 0 | 1 | null {
+  const slot = playerSlot(live.servingPlayer);
+  if (slot != null) return slot;
+  if (!live.serving) return null;
+  const start = live.serving === "a" ? live.firstServerA : live.firstServerB;
+  const teamOpened =
+    live.openingSide == null ? null : live.openingSide === live.serving;
+  return servingPlayerIndex(start, live.server, teamOpened);
+}
+
+function assertNoTimeout(match: TournamentMatch) {
+  if (sanitizeLive(match.live)?.timeout) {
+    throw new TournamentError("End the timeout before scoring.");
+  }
+}
+
+export function timeoutSecondsFor(
+  event: Pick<
+    TournamentEvent,
+    "regularTimeoutSeconds" | "medicalTimeoutSeconds"
+  >,
+  kind: TimeoutKind,
+): number {
+  const seconds =
+    kind === "medical"
+      ? event.medicalTimeoutSeconds
+      : event.regularTimeoutSeconds;
+  if (typeof seconds === "number" && Number.isInteger(seconds)) return seconds;
+  return kind === "medical"
+    ? DEFAULT_MEDICAL_TIMEOUT_SECONDS
+    : DEFAULT_REGULAR_TIMEOUT_SECONDS;
+}
+
+export function timeoutRemainingMs(
+  timeout: MatchTimeout,
+  now = Date.now(),
+): number {
+  const endsAt = timeout.startedAt + timeout.durationSeconds * 1000;
+  return Math.max(0, endsAt - now);
+}
+
+export function formatTimeoutClock(remainingMs: number): string {
+  const total = Math.max(0, Math.ceil(remainingMs / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
+}
+
+export function setTimeoutSettings(
+  event: TournamentEvent,
+  settings: {
+    regularTimeoutSeconds?: number;
+    medicalTimeoutSeconds?: number;
+  },
+): TournamentEvent {
+  const regularTimeoutSeconds =
+    settings.regularTimeoutSeconds === undefined
+      ? event.regularTimeoutSeconds
+      : requireTimeoutSeconds(
+          settings.regularTimeoutSeconds,
+          MAX_REGULAR_TIMEOUT_SECONDS,
+          "Regular timeout",
+        );
+  const medicalTimeoutSeconds =
+    settings.medicalTimeoutSeconds === undefined
+      ? event.medicalTimeoutSeconds
+      : requireTimeoutSeconds(
+          settings.medicalTimeoutSeconds,
+          MAX_MEDICAL_TIMEOUT_SECONDS,
+          "Medical timeout",
+        );
+  return { ...event, regularTimeoutSeconds, medicalTimeoutSeconds };
+}
+
+function requireTimeoutSeconds(
+  value: number,
+  max: number,
+  label: string,
+): number {
+  if (!Number.isInteger(value) || value < MIN_TIMEOUT_SECONDS) {
+    throw new TournamentError(`${label} has to be at least 30 seconds.`);
+  }
+  if (value > max) {
+    const minutes = max / 60;
+    throw new TournamentError(`${label} can be at most ${minutes} minutes.`);
+  }
+  return value;
+}
+
+function clampTimeoutSeconds(
+  value: unknown,
+  fallback: number,
+  max: number,
+): number {
+  if (typeof value !== "number" || !Number.isInteger(value)) return fallback;
+  if (value < MIN_TIMEOUT_SECONDS || value > max) return fallback;
+  return value;
+}
+
+export function umpireStartTimeout(
+  state: TournamentState,
+  matchId: string,
+  kind: TimeoutKind,
+  durationSeconds: number,
+  umpireId?: string,
+  now = Date.now(),
+): TournamentState {
+  const match = findMatch(state, matchId);
+  assertCanOfficiate(state, match);
+  assertCaller(match, umpireId, now);
+  if (kind !== "regular" && kind !== "medical") {
+    throw new TournamentError("Pick a regular timeout or a medical timeout.");
+  }
+  const live = ensureLive(match, state.format);
+  if (live.timeout) {
+    throw new TournamentError("A timeout is already running.");
+  }
+  const max =
+    kind === "medical"
+      ? MAX_MEDICAL_TIMEOUT_SECONDS
+      : MAX_REGULAR_TIMEOUT_SECONDS;
+  const seconds = requireTimeoutSeconds(
+    durationSeconds,
+    max,
+    kind === "medical" ? "Medical timeout" : "Regular timeout",
+  );
+  return writeLive(state, matchId, {
+    ...live,
+    timeout: { kind, startedAt: now, durationSeconds: seconds },
+  });
+}
+
+export function umpireEndTimeout(
+  state: TournamentState,
+  matchId: string,
+  umpireId?: string,
+  now = Date.now(),
+): TournamentState {
+  const match = findMatch(state, matchId);
+  assertCanOfficiate(state, match);
+  assertCaller(match, umpireId, now);
+  const live = ensureLive(match, state.format);
+  if (!live.timeout) {
+    throw new TournamentError("No timeout is running.");
+  }
+  return writeLive(state, matchId, { ...live, timeout: null });
 }
 
 export function umpirePoint(
@@ -1454,6 +1674,7 @@ export function umpirePoint(
   const match = findMatch(state, matchId);
   assertCanOfficiate(state, match);
   assertCaller(match, umpireId, now);
+  assertNoTimeout(match);
   const live = ensureLive(match, state.format);
   if (!live.serving) {
     throw new TournamentError("Choose who serves first.");
@@ -1485,6 +1706,7 @@ export function umpireSideout(
   const match = findMatch(state, matchId);
   assertCanOfficiate(state, match);
   assertCaller(match, umpireId, now);
+  assertNoTimeout(match);
   const live = ensureLive(match, state.format);
   if (!live.serving) {
     throw new TournamentError("Choose who serves first.");
@@ -1495,20 +1717,25 @@ export function umpireSideout(
       past: remember(live),
       serving: live.serving === "a" ? "b" : "a",
       server: 1,
+      servingPlayer: 0,
     });
   }
+  const current = resolvedServingPlayer(live);
   if (live.server === 1) {
     return writeLive(state, matchId, {
       ...live,
       past: remember(live),
       server: 2,
+      servingPlayer: current == null ? null : partnerIndex(current),
     });
   }
+  const nextSide = live.serving === "a" ? "b" : "a";
   return writeLive(state, matchId, {
     ...live,
     past: remember(live),
-    serving: live.serving === "a" ? "b" : "a",
+    serving: nextSide,
     server: 1,
+    servingPlayer: nextSide === "a" ? live.firstServerA : live.firstServerB,
   });
 }
 
@@ -1521,12 +1748,17 @@ export function umpireUndo(
   const match = findMatch(state, matchId);
   assertCanOfficiate(state, match);
   assertCaller(match, umpireId, now);
+  assertNoTimeout(match);
   const live = ensureLive(match, state.format);
   const previous = live.past[live.past.length - 1];
   if (!previous) throw new TournamentError("Nothing to undo.");
   return writeLive(state, matchId, {
     ...live,
     ...previous,
+    servingPlayer:
+      previous.servingPlayer === 0 || previous.servingPlayer === 1
+        ? previous.servingPlayer
+        : null,
     past: live.past.slice(0, -1),
   });
 }
@@ -1540,6 +1772,7 @@ export function umpireFinishGame(
   const match = findMatch(state, matchId);
   assertCanOfficiate(state, match);
   assertCaller(match, umpireId, now);
+  assertNoTimeout(match);
   const live = ensureLive(match, state.format);
   if (live.scoreA === live.scoreB) {
     throw new TournamentError("A game can't end in a tie.");
@@ -1702,6 +1935,8 @@ export function createTournamentEvent(
     categories: [category],
     clubs: [],
     sponsors: [],
+    regularTimeoutSeconds: DEFAULT_REGULAR_TIMEOUT_SECONDS,
+    medicalTimeoutSeconds: DEFAULT_MEDICAL_TIMEOUT_SECONDS,
   };
 }
 
@@ -1744,6 +1979,18 @@ export function tournamentEventFromState(
     sponsors: sanitizeSponsors(
       (state as TournamentState & { sponsors?: unknown }).sponsors,
     ),
+    regularTimeoutSeconds: clampTimeoutSeconds(
+      (state as TournamentState & { regularTimeoutSeconds?: unknown })
+        .regularTimeoutSeconds,
+      DEFAULT_REGULAR_TIMEOUT_SECONDS,
+      MAX_REGULAR_TIMEOUT_SECONDS,
+    ),
+    medicalTimeoutSeconds: clampTimeoutSeconds(
+      (state as TournamentState & { medicalTimeoutSeconds?: unknown })
+        .medicalTimeoutSeconds,
+      DEFAULT_MEDICAL_TIMEOUT_SECONDS,
+      MAX_MEDICAL_TIMEOUT_SECONDS,
+    ),
   };
 }
 
@@ -1762,6 +2009,16 @@ export function normalizeTournamentEvent(
   });
   const clubs = clubsOnEvent(event.clubs, categories);
   const sponsors = sanitizeSponsors(event.sponsors);
+  const regularTimeoutSeconds = clampTimeoutSeconds(
+    event.regularTimeoutSeconds,
+    DEFAULT_REGULAR_TIMEOUT_SECONDS,
+    MAX_REGULAR_TIMEOUT_SECONDS,
+  );
+  const medicalTimeoutSeconds = clampTimeoutSeconds(
+    event.medicalTimeoutSeconds,
+    DEFAULT_MEDICAL_TIMEOUT_SECONDS,
+    MAX_MEDICAL_TIMEOUT_SECONDS,
+  );
   const courtCount = normalizeCourtCount(event.courtCount, 4);
   const name = clip(event.name, MAX_NAME);
   const activeCategoryId = categories.some(
@@ -1775,6 +2032,8 @@ export function normalizeTournamentEvent(
     activeCategoryId,
     clubs,
     sponsors,
+    regularTimeoutSeconds,
+    medicalTimeoutSeconds,
     categories: categories.map((category) => ({
       ...category,
       name,
@@ -3354,11 +3613,42 @@ function sanitizeLive(value: unknown): RallyLive | null {
     past,
     firstServerA: playerSlot(live.firstServerA),
     firstServerB: playerSlot(live.firstServerB),
+    openingSide:
+      live.openingSide === "a" || live.openingSide === "b"
+        ? live.openingSide
+        : null,
+    servingPlayer: playerSlot(live.servingPlayer),
     umpireName: cleanUmpireName(live.umpireName),
     umpireId:
       typeof live.umpireId === "string" && live.umpireId.trim()
         ? live.umpireId.trim()
         : null,
+    timeout: sanitizeTimeout(live.timeout),
+  };
+}
+
+function sanitizeTimeout(value: unknown): MatchTimeout | null {
+  if (!value || typeof value !== "object") return null;
+  const timeout = value as MatchTimeout;
+  if (timeout.kind !== "regular" && timeout.kind !== "medical") return null;
+  if (!Number.isInteger(timeout.startedAt) || timeout.startedAt <= 0) {
+    return null;
+  }
+  const max =
+    timeout.kind === "medical"
+      ? MAX_MEDICAL_TIMEOUT_SECONDS
+      : MAX_REGULAR_TIMEOUT_SECONDS;
+  if (
+    !Number.isInteger(timeout.durationSeconds) ||
+    timeout.durationSeconds < MIN_TIMEOUT_SECONDS ||
+    timeout.durationSeconds > max
+  ) {
+    return null;
+  }
+  return {
+    kind: timeout.kind,
+    startedAt: timeout.startedAt,
+    durationSeconds: timeout.durationSeconds,
   };
 }
 

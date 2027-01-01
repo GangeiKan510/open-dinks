@@ -347,12 +347,24 @@ export function mergeDirectorSave(
   );
   const clubs = pick3(base.clubs, local.clubs, latest.clubs);
   const sponsors = pick3(base.sponsors, local.sponsors, latest.sponsors);
+  const regularTimeoutSeconds = pick3(
+    base.regularTimeoutSeconds,
+    local.regularTimeoutSeconds,
+    latest.regularTimeoutSeconds,
+  );
+  const medicalTimeoutSeconds = pick3(
+    base.medicalTimeoutSeconds,
+    local.medicalTimeoutSeconds,
+    latest.medicalTimeoutSeconds,
+  );
   if (
     !name.ok ||
     !courtCount.ok ||
     !activeCategoryId.ok ||
     !clubs.ok ||
-    !sponsors.ok
+    !sponsors.ok ||
+    !regularTimeoutSeconds.ok ||
+    !medicalTimeoutSeconds.ok
   ) {
     return { ok: false };
   }
@@ -374,6 +386,8 @@ export function mergeDirectorSave(
       activeCategoryId: activeId,
       clubs: clubs.value,
       sponsors: sponsors.value,
+      regularTimeoutSeconds: regularTimeoutSeconds.value,
+      medicalTimeoutSeconds: medicalTimeoutSeconds.value,
       categories,
     }),
   };

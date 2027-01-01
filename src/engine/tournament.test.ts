@@ -65,9 +65,17 @@ import {
   umpireSetGameUmpire,
   umpireReleaseMatch,
   umpireSetFirstServer,
+  servingPlayerIndex,
   umpireSetServer,
   umpireSideout,
+  umpireStartTimeout,
+  umpireEndTimeout,
   umpireUndo,
+  formatTimeoutClock,
+  timeoutRemainingMs,
+  setTimeoutSettings,
+  DEFAULT_REGULAR_TIMEOUT_SECONDS,
+  DEFAULT_MEDICAL_TIMEOUT_SECONDS,
   wildcardTeamIds,
   UMPIRE_CLAIM_STALE_MS,
   TournamentError,
@@ -1672,6 +1680,183 @@ describe("umpire rally", () => {
     expect(state.matches[0]?.live).toMatchObject({ serving: "b", server: 1 });
   });
 
+  it("makes the tapped player the one serving on the opening doubles serve", () => {
+    expect(servingPlayerIndex(1, 2, true)).toBe(1);
+    expect(servingPlayerIndex(1, 1, true)).toBe(0);
+    expect(servingPlayerIndex(0, 1, false)).toBe(0);
+    expect(servingPlayerIndex(0, 2, false)).toBe(1);
+    expect(servingPlayerIndex(1, 2, false)).toBe(0);
+
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireChooseSide(state, matchId, "b");
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
+      server: 2,
+      firstServerB: 1,
+      openingSide: "b",
+    });
+    expect(
+      servingPlayerIndex(
+        state.matches[0]!.live!.firstServerB ?? null,
+        2,
+        state.matches[0]!.live!.openingSide === "b",
+      ),
+    ).toBe(1);
+
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    expect(
+      servingPlayerIndex(
+        state.matches[0]!.live!.firstServerA ?? null,
+        1,
+        state.matches[0]!.live!.openingSide === "a",
+      ),
+    ).toBe(0);
+  });
+
+  it("fills the player the umpire tapped, even if the rally has no opening side", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireChooseSide(state, matchId, "b");
+    const live = state.matches[0]!.live!;
+    state = {
+      ...state,
+      matches: state.matches.map((match) =>
+        match.id === matchId
+          ? { ...match, live: { ...live, openingSide: null } }
+          : match,
+      ),
+    };
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
+      firstServerB: 1,
+      servingPlayer: 1,
+    });
+
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 1,
+    });
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    expect(state.matches[0]?.live?.servingPlayer).toBe(0);
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 2,
+      servingPlayer: 1,
+    });
+    state = umpireUndo(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 1,
+      servingPlayer: 0,
+    });
+  });
+
+  it("starts a regular timeout at two minutes and a medical timeout at fifteen", () => {
+    const event = createTournamentEvent();
+    expect(event.regularTimeoutSeconds).toBe(DEFAULT_REGULAR_TIMEOUT_SECONDS);
+    expect(event.medicalTimeoutSeconds).toBe(DEFAULT_MEDICAL_TIMEOUT_SECONDS);
+    expect(DEFAULT_REGULAR_TIMEOUT_SECONDS).toBe(120);
+    expect(DEFAULT_MEDICAL_TIMEOUT_SECONDS).toBe(900);
+
+    const startedMatch = started();
+    let state = umpireChooseSide(startedMatch.state, startedMatch.matchId, "a");
+    const startedAt = 1_700_000_000_000;
+    state = umpireStartTimeout(
+      state,
+      startedMatch.matchId,
+      "regular",
+      event.regularTimeoutSeconds,
+      undefined,
+      startedAt,
+    );
+    expect(state.matches[0]?.live?.timeout).toEqual({
+      kind: "regular",
+      startedAt,
+      durationSeconds: 120,
+    });
+    expect(
+      timeoutRemainingMs(state.matches[0]!.live!.timeout!, startedAt + 15_000),
+    ).toBe(105_000);
+    expect(formatTimeoutClock(105_000)).toBe("1:45");
+
+    state = umpireEndTimeout(state, startedMatch.matchId);
+    state = umpireStartTimeout(
+      state,
+      startedMatch.matchId,
+      "medical",
+      event.medicalTimeoutSeconds,
+      undefined,
+      startedAt,
+    );
+    expect(state.matches[0]?.live?.timeout).toMatchObject({
+      kind: "medical",
+      durationSeconds: 900,
+    });
+    expect(formatTimeoutClock(900_000)).toBe("15:00");
+  });
+
+  it("uses the adjusted timeout lengths and blocks scoring until the timeout ends", () => {
+    const event = setTimeoutSettings(createTournamentEvent(), {
+      regularTimeoutSeconds: 90,
+      medicalTimeoutSeconds: 600,
+    });
+    expect(event.regularTimeoutSeconds).toBe(90);
+    expect(event.medicalTimeoutSeconds).toBe(600);
+    expect(() =>
+      setTimeoutSettings(event, { regularTimeoutSeconds: 10 }),
+    ).toThrow(/30 seconds/i);
+    expect(() =>
+      setTimeoutSettings(event, { medicalTimeoutSeconds: 40 * 60 }),
+    ).toThrow(/30 minutes/i);
+
+    const startedMatch = started();
+    let state = umpireChooseSide(startedMatch.state, startedMatch.matchId, "a");
+    state = umpirePoint(state, startedMatch.matchId);
+    state = umpireStartTimeout(
+      state,
+      startedMatch.matchId,
+      "regular",
+      event.regularTimeoutSeconds,
+    );
+    expect(() => umpirePoint(state, startedMatch.matchId)).toThrow(/timeout/i);
+    expect(() => umpireSideout(state, startedMatch.matchId)).toThrow(
+      /timeout/i,
+    );
+    expect(() => umpireUndo(state, startedMatch.matchId)).toThrow(/timeout/i);
+    expect(() =>
+      umpireStartTimeout(
+        state,
+        startedMatch.matchId,
+        "medical",
+        event.medicalTimeoutSeconds,
+      ),
+    ).toThrow(/already/i);
+
+    state = umpireEndTimeout(state, startedMatch.matchId);
+    expect(state.matches[0]?.live?.timeout).toBeNull();
+    state = umpirePoint(state, startedMatch.matchId);
+    expect(state.matches[0]?.live?.scoreA).toBe(2);
+  });
+
+  it("fills missing timeout settings on an older saved event", () => {
+    const event = createTournamentEvent({ name: "EARLY DINKERS CUP" });
+    const older = {
+      ...event,
+      regularTimeoutSeconds: undefined,
+      medicalTimeoutSeconds: undefined,
+    } as unknown as typeof event;
+    const normalized = normalizeTournamentEvent(older);
+    expect(normalized.regularTimeoutSeconds).toBe(120);
+    expect(normalized.medicalTimeoutSeconds).toBe(900);
+  });
+
   it("saves a finished game and keeps a second game on the same match", () => {
     let state = setDrawSettings(createTournament({ courtCount: 1 }), {
       bracketCount: 1,
@@ -1837,6 +2022,13 @@ describe("umpire rally", () => {
     state = umpireUndo(state, matchId);
     expect(state.matches[0]?.live).toMatchObject({
       scoreA: 0,
+      firstServerA: 0,
+      firstServerB: 1,
+    });
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
       firstServerA: 0,
       firstServerB: 1,
     });

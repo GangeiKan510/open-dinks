@@ -25,9 +25,16 @@ import {
   umpireSetFirstServer,
   umpireSetGameUmpire,
   umpireSetServer,
+  servingPlayerIndex,
   umpireSideout,
+  umpireStartTimeout,
+  umpireEndTimeout,
   umpireTouchClaim,
   umpireUndo,
+  formatTimeoutClock,
+  timeoutRemainingMs,
+  timeoutSecondsFor,
+  type TimeoutKind,
   type RallySide,
   type TournamentEvent,
   type TournamentMatch,
@@ -437,6 +444,8 @@ export function TournamentUmpire({
             eventName={event.name.trim() || "Club tournament"}
             category={showing.category}
             match={showing.match}
+            regularTimeoutSeconds={timeoutSecondsFor(event, "regular")}
+            medicalTimeoutSeconds={timeoutSecondsFor(event, "medical")}
             canSwitch={assignments.length > 1}
             onSwitch={() => {
               apply(showing.category.id, showing.match.id, (category) =>
@@ -491,6 +500,28 @@ export function TournamentUmpire({
             onUndo={() =>
               apply(showing.category.id, showing.match.id, (category) =>
                 umpireUndo(category, showing.match.id, umpireId, Date.now()),
+              )
+            }
+            onStartTimeout={(kind) =>
+              apply(showing.category.id, showing.match.id, (category) =>
+                umpireStartTimeout(
+                  category,
+                  showing.match.id,
+                  kind,
+                  timeoutSecondsFor(eventRef.current, kind),
+                  umpireId,
+                  Date.now(),
+                ),
+              )
+            }
+            onEndTimeout={() =>
+              apply(showing.category.id, showing.match.id, (category) =>
+                umpireEndTimeout(
+                  category,
+                  showing.match.id,
+                  umpireId,
+                  Date.now(),
+                ),
               )
             }
             onFinish={() => {
@@ -922,6 +953,8 @@ function UmpireMatch({
   eventName,
   category,
   match,
+  regularTimeoutSeconds,
+  medicalTimeoutSeconds,
   canSwitch,
   onSwitch,
   onChooseSide,
@@ -930,11 +963,15 @@ function UmpireMatch({
   onPoint,
   onSideout,
   onUndo,
+  onStartTimeout,
+  onEndTimeout,
   onFinish,
 }: {
   eventName: string;
   category: TournamentState;
   match: TournamentMatch;
+  regularTimeoutSeconds: number;
+  medicalTimeoutSeconds: number;
   canSwitch: boolean;
   onSwitch: () => void;
   onChooseSide: (side: RallySide) => void;
@@ -943,18 +980,30 @@ function UmpireMatch({
   onPoint: () => void;
   onSideout: () => void;
   onUndo: () => void;
+  onStartTimeout: (kind: TimeoutKind) => void;
+  onEndTimeout: () => void;
   onFinish: () => void;
 }) {
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const singles = category.format === "singles";
   const live = match.live;
+  const timeout = live?.timeout ?? null;
   const scoreA = live?.scoreA ?? 0;
   const scoreB = live?.scoreB ?? 0;
   const serving = live?.serving ?? null;
   const server = live?.server ?? (singles ? 1 : 2);
   const gameNumber = (live?.gameIndex ?? match.games.length) + 1;
-  const canScore = serving != null;
-  const canUndo = (live?.past.length ?? 0) > 0;
+  const timeoutRunning = timeout != null;
+  const canScore = serving != null && !timeoutRunning;
+  const canUndo = (live?.past.length ?? 0) > 0 && !timeoutRunning;
+  const remainingMs = timeout ? timeoutRemainingMs(timeout, clockNow) : 0;
+
+  useEffect(() => {
+    if (!timeoutRunning) return;
+    const timer = window.setInterval(() => setClockNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, [timeoutRunning, timeout?.startedAt]);
   const tied = scoreA === scoreB;
   const target = pointsToWin(category, match);
   const reached = Math.max(scoreA, scoreB) >= target;
@@ -968,10 +1017,18 @@ function UmpireMatch({
       : serving === "b"
         ? (live?.firstServerB ?? null)
         : null;
+  const servingSlot = singles
+    ? 0
+    : (live?.servingPlayer ??
+      servingPlayerIndex(
+        servingFirst,
+        server,
+        live?.openingSide == null ? null : live.openingSide === serving,
+      ));
   const servingPlayer = singles
     ? (servingPlayers?.[0] ?? null)
-    : servingPlayers && servingFirst != null
-      ? servingPlayers[server === 1 ? servingFirst : servingFirst === 0 ? 1 : 0]
+    : servingPlayers && servingSlot != null
+      ? (servingPlayers[servingSlot] ?? null)
       : null;
 
   return (
@@ -1017,9 +1074,14 @@ function UmpireMatch({
           score={scoreA}
           serving={serving === "a"}
           server={server}
+          servingPlayer={live?.servingPlayer ?? null}
+          teamOpened={
+            live?.openingSide == null ? null : live.openingSide === "a"
+          }
           singles={singles}
           onChooseSide={() => onChooseSide("a")}
           onSetFirstServer={(playerIndex) => onSetFirstServer("a", playerIndex)}
+          locked={timeoutRunning}
         />
         <TeamScore
           name={teamName(category, match.teamBId)}
@@ -1028,9 +1090,14 @@ function UmpireMatch({
           score={scoreB}
           serving={serving === "b"}
           server={server}
+          servingPlayer={live?.servingPlayer ?? null}
+          teamOpened={
+            live?.openingSide == null ? null : live.openingSide === "b"
+          }
           singles={singles}
           onChooseSide={() => onChooseSide("b")}
           onSetFirstServer={(playerIndex) => onSetFirstServer("b", playerIndex)}
+          locked={timeoutRunning}
         />
       </div>
 
@@ -1038,10 +1105,10 @@ function UmpireMatch({
         {serving
           ? singles
             ? `${servingPlayer ?? teamName(category, serving === "a" ? match.teamAId : match.teamBId)} serving`
-            : `${servingPlayer ?? teamName(category, serving === "a" ? match.teamAId : match.teamBId)} · ${server === 1 ? "1st" : "2nd"} server`
+            : `${servingPlayer ?? teamName(category, serving === "a" ? match.teamAId : match.teamBId)} serving`
           : singles
             ? "Tap who serves first."
-            : "Tap a player to mark that team's first server, then tap the team that serves."}
+            : "Tap each team's first server, then tap the team that serves."}
       </p>
 
       <div className="shrink-0 space-y-2">
@@ -1050,16 +1117,42 @@ function UmpireMatch({
             <ServerButton
               label="1st server"
               pressed={server === 1}
+              disabled={timeoutRunning}
               onClick={() => onSetServer(1)}
             />
             <ServerButton
               label="2nd server"
               pressed={server === 2}
+              disabled={timeoutRunning}
               onClick={() => onSetServer(2)}
             />
           </div>
         )}
-        {confirmEnd ? (
+        {timeout ? (
+          <div className="space-y-3 rounded-2xl border border-[var(--highlight)] bg-[var(--highlight)]/15 p-4 text-center">
+            <p className="text-xs uppercase tracking-[0.18em] text-[var(--highlight)]">
+              {timeout.kind === "medical" ? "Medical timeout" : "Timeout"}
+            </p>
+            <p
+              className="font-[family-name:var(--font-display)] text-6xl tabular-nums"
+              aria-live="polite"
+            >
+              {formatTimeoutClock(remainingMs)}
+            </p>
+            <p className="text-sm text-white/70">
+              {remainingMs === 0
+                ? "Time is up. Resume when the players are ready."
+                : "Scoring is paused until this timeout ends."}
+            </p>
+            <Button
+              type="button"
+              className="h-14 w-full text-lg"
+              onClick={onEndTimeout}
+            >
+              End timeout
+            </Button>
+          </div>
+        ) : confirmEnd ? (
           <div className="space-y-3 rounded-2xl border border-white/15 bg-white/5 p-4">
             <p className="text-center text-lg">
               End this game {scoreA}–{scoreB}?
@@ -1105,6 +1198,24 @@ function UmpireMatch({
             <div className="grid grid-cols-2 gap-3">
               <Button
                 type="button"
+                variant="outline"
+                className="h-12 border-white/20 text-[var(--paper)] hover:bg-white/10"
+                onClick={() => onStartTimeout("regular")}
+              >
+                Timeout {formatTimeoutClock(regularTimeoutSeconds * 1000)}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-12 border-white/20 text-[var(--paper)] hover:bg-white/10"
+                onClick={() => onStartTimeout("medical")}
+              >
+                Medical {formatTimeoutClock(medicalTimeoutSeconds * 1000)}
+              </Button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Button
+                type="button"
                 variant="ghost"
                 className="h-12 text-[var(--paper)] hover:bg-white/10"
                 disabled={!canUndo}
@@ -1141,15 +1252,6 @@ function teamPlayers(
   return [players[0], players[1]];
 }
 
-function activePlayerIndex(
-  firstServer: 0 | 1 | null,
-  server: 1 | 2,
-): 0 | 1 | null {
-  if (firstServer == null) return null;
-  if (server === 1) return firstServer;
-  return firstServer === 0 ? 1 : 0;
-}
-
 function TeamScore({
   name,
   players,
@@ -1157,9 +1259,12 @@ function TeamScore({
   score,
   serving,
   server,
+  servingPlayer,
+  teamOpened,
   singles,
   onChooseSide,
   onSetFirstServer,
+  locked = false,
 }: {
   name: string;
   players: string[] | null;
@@ -1167,14 +1272,17 @@ function TeamScore({
   score: number;
   serving: boolean;
   server: 1 | 2;
+  servingPlayer: 0 | 1 | null;
+  teamOpened: boolean | null;
   singles: boolean;
   onChooseSide: () => void;
   onSetFirstServer: (playerIndex: 0 | 1) => void;
+  locked?: boolean;
 }) {
   const active = serving
     ? singles
       ? 0
-      : activePlayerIndex(firstServer, server)
+      : (servingPlayer ?? servingPlayerIndex(firstServer, server, teamOpened))
     : null;
   return (
     <div
@@ -1185,7 +1293,12 @@ function TeamScore({
           : "border-white/10 bg-white/5",
       )}
     >
-      <button type="button" onClick={onChooseSide} className="w-full text-left">
+      <button
+        type="button"
+        onClick={onChooseSide}
+        disabled={locked}
+        className="w-full text-left disabled:opacity-70"
+      >
         <span className="flex items-center justify-between gap-3">
           <span className="text-lg leading-tight">{name}</span>
           {serving ? (
@@ -1214,8 +1327,9 @@ function TeamScore({
               <button
                 key={slot}
                 type="button"
-                aria-pressed={tagged}
+                aria-pressed={serving ? up : tagged}
                 onClick={() => onSetFirstServer(slot)}
+                disabled={locked}
                 className={cn(
                   "h-10 rounded-full border px-2 text-sm",
                   up
@@ -1239,10 +1353,12 @@ function TeamScore({
 function ServerButton({
   label,
   pressed,
+  disabled = false,
   onClick,
 }: {
   label: string;
   pressed: boolean;
+  disabled?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -1250,6 +1366,7 @@ function ServerButton({
       type="button"
       variant="outline"
       aria-pressed={pressed}
+      disabled={disabled}
       className={cn(
         "h-14 text-base",
         pressed
