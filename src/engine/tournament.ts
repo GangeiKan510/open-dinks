@@ -1431,10 +1431,6 @@ export function servingPlayerIndex(
   return server === 1 ? officialFirst : partnerIndex(officialFirst);
 }
 
-function rallyUnstarted(live: RallyLive): boolean {
-  return live.scoreA === 0 && live.scoreB === 0 && live.past.length === 0;
-}
-
 /** The serving side for this rally. Doubles starts on server 2; singles on 1. */
 export function umpireChooseSide(
   state: TournamentState,
@@ -1449,12 +1445,21 @@ export function umpireChooseSide(
   assertNoTimeout(match);
   const live = ensureLive(match, state.format);
   const startPlayer = side === "a" ? live.firstServerA : live.firstServerB;
+  const openingServe =
+    live.scoreA === 0 &&
+    live.scoreB === 0 &&
+    live.server === (state.format === "singles" ? 1 : 2);
+  const openingSide = openingServe ? side : (live.openingSide ?? side);
   return writeLive(state, matchId, {
     ...live,
     past: remember(live),
     serving: side,
-    openingSide: rallyUnstarted(live) ? side : (live.openingSide ?? side),
-    servingPlayer: startPlayer,
+    openingSide,
+    servingPlayer: servingPlayerIndex(
+      startPlayer,
+      live.server,
+      openingSide === side,
+    ),
   });
 }
 
@@ -1479,14 +1484,24 @@ export function umpireSetFirstServer(
     throw new TournamentError("Pick one of the two players.");
   }
   const live = ensureLive(match, state.format);
+  const openingSide =
+    live.serving === side ? (live.openingSide ?? side) : live.openingSide;
+  const teamOpened =
+    live.openingSide == null && live.serving === side && live.server === 2
+      ? true
+      : openingSide == null
+        ? null
+        : openingSide === side;
   return writeLive(state, matchId, {
     ...live,
     ...(side === "a"
       ? { firstServerA: playerIndex }
       : { firstServerB: playerIndex }),
-    servingPlayer: live.serving === side ? playerIndex : live.servingPlayer,
-    openingSide:
-      live.serving === side ? (live.openingSide ?? side) : live.openingSide,
+    servingPlayer:
+      live.serving === side
+        ? servingPlayerIndex(playerIndex, live.server, teamOpened)
+        : live.servingPlayer,
+    openingSide,
   });
 }
 
