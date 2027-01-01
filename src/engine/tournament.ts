@@ -1549,7 +1549,9 @@ export function umpireSetFirstServer(
   }
   const live = ensureLive(match, state.format);
   const openingKnown = live.openingSide === "a" || live.openingSide === "b";
-  const openingServe = live.serving === side && rallyStillOpening(live);
+  const openingServe =
+    live.serving === side &&
+    (rallyStillOpening(live) || openingFirstTurn(live));
   const openingSide = openingKnown
     ? live.openingSide
     : openingServe
@@ -1867,7 +1869,13 @@ export function umpireUndo(
     openingTurn:
       previous.openingTurn === true || previous.openingTurn === false
         ? previous.openingTurn
-        : (live.openingTurn ?? null),
+        : previous.serving == null
+          ? null
+          : openingFirstTurn({
+              ...previous,
+              openingTurn: null,
+              past: live.past.slice(0, -1),
+            }),
     past: live.past.slice(0, -1),
   });
 }

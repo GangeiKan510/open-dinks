@@ -2066,6 +2066,52 @@ describe("umpire rally", () => {
     });
   });
 
+  it("moves the opening serve when the first-server mark is corrected after a point", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpirePoint(state, matchId);
+    state = umpireSetFirstServer(state, matchId, "b", 0);
+    expect(state.matches[0]?.live).toMatchObject({
+      firstServerB: 0,
+      servingPlayer: 0,
+    });
+  });
+
+  it("restores the opening serve when the first sideout is undone on an older score", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSideout(state, matchId);
+    const live = state.matches[0]!.live!;
+    state = {
+      ...state,
+      matches: state.matches.map((match) =>
+        match.id === matchId
+          ? {
+              ...match,
+              live: {
+                ...live,
+                openingTurn: false,
+                past: live.past.map((snap) => ({ ...snap, openingTurn: null })),
+              },
+            }
+          : match,
+      ),
+    };
+    state = umpireUndo(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
+      server: 2,
+      openingTurn: true,
+      servingPlayer: 1,
+    });
+  });
+
   it("keeps the later server-2 partner after the undo history drops the first sideout", () => {
     const startedMatch = started();
     let state = startedMatch.state;
