@@ -1925,6 +1925,39 @@ describe("umpire rally", () => {
     expect(state.matches[0]?.live?.openingSide ?? null).toBeNull();
   });
 
+  it("does not reopen the first serve after scoreless sideouts bring the opening team back", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
+      server: 2,
+      scoreA: 0,
+      scoreB: 0,
+      openingSide: "b",
+      servingPlayer: 1,
+    });
+
+    state = umpireSetFirstServer(state, matchId, "b", 0);
+    expect(state.matches[0]?.live).toMatchObject({
+      firstServerB: 0,
+      servingPlayer: 1,
+    });
+
+    state = umpireChooseSide(state, matchId, "a");
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      openingSide: "b",
+    });
+  });
+
   it("starts a regular timeout at two minutes and a medical timeout at fifteen", () => {
     const event = createTournamentEvent();
     expect(event.regularTimeoutSeconds).toBe(DEFAULT_REGULAR_TIMEOUT_SECONDS);
