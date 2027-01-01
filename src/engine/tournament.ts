@@ -1522,7 +1522,7 @@ export function umpireSetFirstServer(
     live.serving !== side
       ? live.servingPlayer
       : openingServe
-        ? playerIndex
+        ? servingPlayerIndex(playerIndex, live.server, true)
         : live.servingPlayer == null
           ? servingPlayerIndex(playerIndex, live.server, teamOpened)
           : live.servingPlayer;

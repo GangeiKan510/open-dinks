@@ -2004,6 +2004,26 @@ describe("umpire rally", () => {
     });
   });
 
+  it("keeps server 1 on the partner when the first-server mark is corrected", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSetServer(state, matchId, 1);
+    expect(state.matches[0]?.live).toMatchObject({
+      server: 1,
+      servingPlayer: 0,
+    });
+
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    expect(state.matches[0]?.live).toMatchObject({
+      server: 1,
+      firstServerB: 1,
+      servingPlayer: 0,
+    });
+  });
+
   it("starts a regular timeout at two minutes and a medical timeout at fifteen", () => {
     const event = createTournamentEvent();
     expect(event.regularTimeoutSeconds).toBe(DEFAULT_REGULAR_TIMEOUT_SECONDS);
