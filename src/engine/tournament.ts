@@ -1872,11 +1872,15 @@ export function umpireUndo(
         ? previous.openingSide
         : null,
     firstServerA:
-      previous.firstServerA === 0 || previous.firstServerA === 1
+      previous.firstServerA === 0 ||
+      previous.firstServerA === 1 ||
+      previous.firstServerA === null
         ? previous.firstServerA
         : live.firstServerA,
     firstServerB:
-      previous.firstServerB === 0 || previous.firstServerB === 1
+      previous.firstServerB === 0 ||
+      previous.firstServerB === 1 ||
+      previous.firstServerB === null
         ? previous.firstServerB
         : live.firstServerB,
     openingTurn:

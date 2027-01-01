@@ -2078,6 +2078,11 @@ describe("umpire rally", () => {
       firstServerB: 0,
       servingPlayer: 0,
     });
+    state = umpireUndo(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      firstServerB: 1,
+      servingPlayer: 1,
+    });
   });
 
   it("restores the opening serve when the first sideout is undone on an older score", () => {
