@@ -39,6 +39,8 @@ export interface RallySnapshot {
   openingSide?: RallySide | null;
   /** True until the first sideout. Survives the 40-snapshot undo cap. */
   openingTurn?: boolean | null;
+  firstServerA?: 0 | 1 | null;
+  firstServerB?: 0 | 1 | null;
 }
 
 /** Rally in progress. Doubles starts on the second server. */
@@ -1399,6 +1401,8 @@ function remember(live: RallyLive): RallySnapshot[] {
       servingPlayer: live.servingPlayer ?? null,
       openingSide: live.openingSide ?? null,
       openingTurn: live.openingTurn ?? null,
+      firstServerA: live.firstServerA ?? null,
+      firstServerB: live.firstServerB ?? null,
     },
   ];
   return past.length > 40 ? past.slice(past.length - 40) : past;
@@ -1573,6 +1577,7 @@ export function umpireSetFirstServer(
           : live.servingPlayer;
   return writeLive(state, matchId, {
     ...live,
+    past: remember(live),
     ...(side === "a"
       ? { firstServerA: playerIndex }
       : { firstServerB: playerIndex }),
@@ -1865,7 +1870,15 @@ export function umpireUndo(
     openingSide:
       previous.openingSide === "a" || previous.openingSide === "b"
         ? previous.openingSide
-        : (live.openingSide ?? null),
+        : null,
+    firstServerA:
+      previous.firstServerA === 0 || previous.firstServerA === 1
+        ? previous.firstServerA
+        : live.firstServerA,
+    firstServerB:
+      previous.firstServerB === 0 || previous.firstServerB === 1
+        ? previous.firstServerB
+        : live.firstServerB,
     openingTurn:
       previous.openingTurn === true || previous.openingTurn === false
         ? previous.openingTurn
