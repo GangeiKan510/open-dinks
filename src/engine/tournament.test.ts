@@ -1681,11 +1681,10 @@ describe("umpire rally", () => {
   });
 
   it("makes the tapped player the one serving on the opening doubles serve", () => {
-    expect(servingPlayerIndex(1, 2, true)).toBe(1);
-    expect(servingPlayerIndex(1, 1, true)).toBe(0);
-    expect(servingPlayerIndex(0, 1, false)).toBe(0);
-    expect(servingPlayerIndex(0, 2, false)).toBe(1);
-    expect(servingPlayerIndex(1, 2, false)).toBe(0);
+    expect(servingPlayerIndex(1, 2)).toBe(0);
+    expect(servingPlayerIndex(1, 1)).toBe(1);
+    expect(servingPlayerIndex(0, 1)).toBe(0);
+    expect(servingPlayerIndex(0, 2)).toBe(1);
 
     const startedMatch = started();
     let state = startedMatch.state;
@@ -1699,20 +1698,13 @@ describe("umpire rally", () => {
       openingSide: "b",
     });
     expect(
-      servingPlayerIndex(
-        state.matches[0]!.live!.firstServerB ?? null,
-        2,
-        state.matches[0]!.live!.openingSide === "b",
-      ),
-    ).toBe(1);
+      servingPlayerIndex(state.matches[0]!.live!.firstServerB ?? null, 2),
+    ).toBe(0);
+    expect(state.matches[0]?.live?.servingPlayer).toBe(1);
 
     state = umpireSetFirstServer(state, matchId, "a", 0);
     expect(
-      servingPlayerIndex(
-        state.matches[0]!.live!.firstServerA ?? null,
-        1,
-        state.matches[0]!.live!.openingSide === "a",
-      ),
+      servingPlayerIndex(state.matches[0]!.live!.firstServerA ?? null, 1),
     ).toBe(0);
   });
 
@@ -1758,7 +1750,7 @@ describe("umpire rally", () => {
     });
   });
 
-  it("returns the opening team on the partner after they lose the first serve", () => {
+  it("returns the opening team on the tapped first server", () => {
     const startedMatch = started();
     let state = startedMatch.state;
     const { matchId } = startedMatch;
@@ -1783,11 +1775,11 @@ describe("umpire rally", () => {
     expect(state.matches[0]?.live).toMatchObject({
       serving: "b",
       server: 1,
-      servingPlayer: 0,
+      servingPlayer: 1,
     });
   });
 
-  it("keeps the partner serving when the opening team is corrected on server 1", () => {
+  it("keeps the first server serving when the opening team is corrected on server 1", () => {
     const startedMatch = started();
     let state = startedMatch.state;
     const { matchId } = startedMatch;
@@ -1800,16 +1792,16 @@ describe("umpire rally", () => {
     expect(state.matches[0]?.live).toMatchObject({
       serving: "b",
       server: 1,
-      servingPlayer: 0,
+      servingPlayer: 1,
     });
 
     state = umpireChooseSide(state, matchId, "b");
-    expect(state.matches[0]?.live?.servingPlayer).toBe(0);
+    expect(state.matches[0]?.live?.servingPlayer).toBe(1);
 
     state = umpireSetFirstServer(state, matchId, "b", 1);
     expect(state.matches[0]?.live).toMatchObject({
       firstServerB: 1,
-      servingPlayer: 0,
+      servingPlayer: 1,
     });
   });
 
@@ -1942,13 +1934,13 @@ describe("umpire rally", () => {
       scoreA: 0,
       scoreB: 0,
       openingSide: "b",
-      servingPlayer: 1,
+      servingPlayer: 0,
     });
 
     state = umpireSetFirstServer(state, matchId, "b", 0);
     expect(state.matches[0]?.live).toMatchObject({
       firstServerB: 0,
-      servingPlayer: 1,
+      servingPlayer: 0,
     });
 
     state = umpireChooseSide(state, matchId, "a");
@@ -2004,7 +1996,7 @@ describe("umpire rally", () => {
     });
   });
 
-  it("keeps server 1 on the partner when the first-server mark is corrected", () => {
+  it("puts server 1 back on the first server when that mark is corrected", () => {
     const startedMatch = started();
     let state = startedMatch.state;
     const { matchId } = startedMatch;
@@ -2013,14 +2005,14 @@ describe("umpire rally", () => {
     state = umpireSetServer(state, matchId, 1);
     expect(state.matches[0]?.live).toMatchObject({
       server: 1,
-      servingPlayer: 0,
+      servingPlayer: 1,
     });
 
     state = umpireSetFirstServer(state, matchId, "b", 1);
     expect(state.matches[0]?.live).toMatchObject({
       server: 1,
       firstServerB: 1,
-      servingPlayer: 0,
+      servingPlayer: 1,
     });
   });
 

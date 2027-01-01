@@ -1024,12 +1024,7 @@ function UmpireMatch({
         : null;
   const servingSlot = singles
     ? 0
-    : (live?.servingPlayer ??
-      servingPlayerIndex(
-        servingFirst,
-        server,
-        live?.openingSide == null ? null : live.openingSide === serving,
-      ));
+    : (live?.servingPlayer ?? servingPlayerIndex(servingFirst, server));
   const servingPlayer = singles
     ? (servingPlayers?.[0] ?? null)
     : servingPlayers && servingSlot != null
@@ -1080,9 +1075,6 @@ function UmpireMatch({
           serving={serving === "a"}
           server={server}
           servingPlayer={live?.servingPlayer ?? null}
-          teamOpened={
-            live?.openingSide == null ? null : live.openingSide === "a"
-          }
           singles={singles}
           onChooseSide={() => onChooseSide("a")}
           onSetFirstServer={(playerIndex) => onSetFirstServer("a", playerIndex)}
@@ -1096,9 +1088,6 @@ function UmpireMatch({
           serving={serving === "b"}
           server={server}
           servingPlayer={live?.servingPlayer ?? null}
-          teamOpened={
-            live?.openingSide == null ? null : live.openingSide === "b"
-          }
           singles={singles}
           onChooseSide={() => onChooseSide("b")}
           onSetFirstServer={(playerIndex) => onSetFirstServer("b", playerIndex)}
@@ -1265,7 +1254,6 @@ function TeamScore({
   serving,
   server,
   servingPlayer,
-  teamOpened,
   singles,
   onChooseSide,
   onSetFirstServer,
@@ -1278,7 +1266,6 @@ function TeamScore({
   serving: boolean;
   server: 1 | 2;
   servingPlayer: 0 | 1 | null;
-  teamOpened: boolean | null;
   singles: boolean;
   onChooseSide: () => void;
   onSetFirstServer: (playerIndex: 0 | 1) => void;
@@ -1287,7 +1274,7 @@ function TeamScore({
   const active = serving
     ? singles
       ? 0
-      : (servingPlayer ?? servingPlayerIndex(firstServer, server, teamOpened))
+      : (servingPlayer ?? servingPlayerIndex(firstServer, server))
     : null;
   return (
     <div

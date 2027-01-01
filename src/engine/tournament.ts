@@ -1433,22 +1433,16 @@ function partnerIndex(playerIndex: 0 | 1): 0 | 1 {
 
 /**
  * Who is serving now. The umpire taps the player who serves first.
- * Doubles opens on the second server, so that opening team starts with
- * the player who was tapped. After that, server 1 is the other player
- * on the opening team, and the first player on the team that received.
- * Older live scores with no opening side keep the previous rotation.
+ * After the opening rally, server 1 is that player and server 2 is the partner.
+ * The opening doubles serve is stored separately, because that rally starts
+ * on server 2 with the tapped player.
  */
 export function servingPlayerIndex(
   startPlayer: 0 | 1 | null,
   server: 1 | 2,
-  teamOpened: boolean | null,
 ): 0 | 1 | null {
   if (startPlayer == null) return null;
-  if (teamOpened == null) {
-    return server === 1 ? startPlayer : partnerIndex(startPlayer);
-  }
-  const officialFirst = teamOpened ? partnerIndex(startPlayer) : startPlayer;
-  return server === 1 ? officialFirst : partnerIndex(officialFirst);
+  return server === 1 ? startPlayer : partnerIndex(startPlayer);
 }
 
 /** The serving side for this rally. Doubles starts on server 2; singles on 1. */
@@ -1475,11 +1469,9 @@ export function umpireChooseSide(
   const servingPlayer =
     live.serving === side && live.servingPlayer != null
       ? live.servingPlayer
-      : servingPlayerIndex(
-          startPlayer,
-          live.server,
-          openingSide == null ? null : openingSide === side,
-        );
+      : openingServe && live.server === 2
+        ? startPlayer
+        : servingPlayerIndex(startPlayer, live.server);
   return writeLive(state, matchId, {
     ...live,
     past: remember(live),
@@ -1517,14 +1509,13 @@ export function umpireSetFirstServer(
     : openingServe
       ? side
       : null;
-  const teamOpened = openingSide == null ? null : openingSide === side;
   const servingPlayer =
     live.serving !== side
       ? live.servingPlayer
       : openingServe
-        ? servingPlayerIndex(playerIndex, live.server, true)
+        ? playerIndex
         : live.servingPlayer == null
-          ? servingPlayerIndex(playerIndex, live.server, teamOpened)
+          ? servingPlayerIndex(playerIndex, live.server)
           : live.servingPlayer;
   return writeLive(state, matchId, {
     ...live,
@@ -1552,14 +1543,25 @@ export function umpireSetServer(
   }
   const live = ensureLive(match, state.format);
   const current = resolvedServingPlayer(live);
+  const start =
+    live.serving === "a"
+      ? live.firstServerA
+      : live.serving === "b"
+        ? live.firstServerB
+        : null;
+  const servingPlayer =
+    start == null
+      ? server === live.server || current == null
+        ? current
+        : partnerIndex(current)
+      : rallyStillOpening(live) && server === 2
+        ? start
+        : servingPlayerIndex(start, server);
   return writeLive(state, matchId, {
     ...live,
     past: remember(live),
     server,
-    servingPlayer:
-      server === live.server || current == null
-        ? current
-        : partnerIndex(current),
+    servingPlayer,
   });
 }
 
@@ -1568,9 +1570,7 @@ function resolvedServingPlayer(live: RallyLive): 0 | 1 | null {
   if (slot != null) return slot;
   if (!live.serving) return null;
   const start = live.serving === "a" ? live.firstServerA : live.firstServerB;
-  const teamOpened =
-    live.openingSide == null ? null : live.openingSide === live.serving;
-  return servingPlayerIndex(start, live.server, teamOpened);
+  return servingPlayerIndex(start, live.server);
 }
 
 function assertNoTimeout(match: TournamentMatch) {
@@ -1777,14 +1777,12 @@ export function umpireSideout(
   }
   const nextSide = live.serving === "a" ? "b" : "a";
   const nextStart = nextSide === "a" ? live.firstServerA : live.firstServerB;
-  const nextOpened =
-    live.openingSide == null ? null : live.openingSide === nextSide;
   return writeLive(state, matchId, {
     ...live,
     past: remember(live),
     serving: nextSide,
     server: 1,
-    servingPlayer: servingPlayerIndex(nextStart, 1, nextOpened),
+    servingPlayer: nextStart,
   });
 }
 
