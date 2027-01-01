@@ -1372,6 +1372,7 @@ function ensureLive(
 
 /** True until the first sideout or point. Server-number taps still count. */
 function rallyStillOpening(live: RallyLive): boolean {
+  if (live.openingTurn === false) return false;
   if (live.scoreA !== 0 || live.scoreB !== 0) return false;
   const opener =
     live.openingSide === "a" || live.openingSide === "b"

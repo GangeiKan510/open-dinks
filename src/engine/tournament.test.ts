@@ -2103,6 +2103,18 @@ describe("umpire rally", () => {
       ),
     };
     expect(liveServingPlayer(state.matches[0]!.live!)).toBe(0);
+
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    expect(state.matches[0]?.live).toMatchObject({
+      firstServerB: 1,
+      openingTurn: false,
+      servingPlayer: 0,
+    });
+    state = umpireChooseSide(state, matchId, "b");
+    expect(state.matches[0]?.live).toMatchObject({
+      openingTurn: false,
+      servingPlayer: 0,
+    });
   });
 
   it("starts a regular timeout at two minutes and a medical timeout at fifteen", () => {
