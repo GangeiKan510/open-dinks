@@ -66,6 +66,7 @@ import {
   umpireReleaseMatch,
   umpireSetFirstServer,
   servingPlayerIndex,
+  liveServingPlayer,
   umpireSetServer,
   umpireSideout,
   umpireStartTimeout,
@@ -2063,6 +2064,45 @@ describe("umpire rally", () => {
       firstServerB: 1,
       servingPlayer: 1,
     });
+  });
+
+  it("keeps the later server-2 partner after the undo history drops the first sideout", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    const live = state.matches[0]!.live!;
+    const filler = Array.from({ length: 41 }, () => ({
+      scoreA: 0,
+      scoreB: 0,
+      serving: "b" as const,
+      server: 2 as const,
+      servingPlayer: 0 as const,
+      openingSide: "b" as const,
+      openingTurn: false,
+    }));
+    state = {
+      ...state,
+      matches: state.matches.map((match) =>
+        match.id === matchId
+          ? {
+              ...match,
+              live: {
+                ...live,
+                servingPlayer: null,
+                past: filler,
+              },
+            }
+          : match,
+      ),
+    };
+    expect(liveServingPlayer(state.matches[0]!.live!)).toBe(0);
   });
 
   it("starts a regular timeout at two minutes and a medical timeout at fifteen", () => {

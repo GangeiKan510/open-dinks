@@ -37,6 +37,8 @@ export interface RallySnapshot {
   servingPlayer?: 0 | 1 | null;
   /** Team that served the opening rally. Absent on older live scores. */
   openingSide?: RallySide | null;
+  /** True until the first sideout. Survives the 40-snapshot undo cap. */
+  openingTurn?: boolean | null;
 }
 
 /** Rally in progress. Doubles starts on the second server. */
@@ -1351,6 +1353,7 @@ function freshLive(
     firstServerA: singles ? 0 : null,
     firstServerB: singles ? 0 : null,
     openingSide: null,
+    openingTurn: null,
     servingPlayer: null,
     umpireName: null,
     umpireId: null,
@@ -1394,6 +1397,7 @@ function remember(live: RallyLive): RallySnapshot[] {
       server: live.server,
       servingPlayer: live.servingPlayer ?? null,
       openingSide: live.openingSide ?? null,
+      openingTurn: live.openingTurn ?? null,
     },
   ];
   return past.length > 40 ? past.slice(past.length - 40) : past;
@@ -1449,6 +1453,7 @@ export function servingPlayerIndex(
 export function openingFirstTurn(live: {
   serving: RallySide | null;
   openingSide?: RallySide | null;
+  openingTurn?: boolean | null;
   past?: { serving: RallySide | null }[];
 }): boolean {
   if (live.serving == null) return false;
@@ -1458,6 +1463,8 @@ export function openingFirstTurn(live: {
   ) {
     return false;
   }
+  if (live.openingTurn === false) return false;
+  if (live.openingTurn === true) return true;
   return (live.past ?? []).every(
     (snap) => snap.serving == null || snap.serving === live.serving,
   );
@@ -1514,6 +1521,7 @@ export function umpireChooseSide(
     past: remember(live),
     serving: side,
     openingSide,
+    openingTurn: openingServe ? true : (live.openingTurn ?? null),
     servingPlayer,
   });
 }
@@ -1806,6 +1814,7 @@ export function umpireSideout(
       serving: live.serving === "a" ? "b" : "a",
       server: 1,
       servingPlayer: 0,
+      openingTurn: false,
     });
   }
   const current = resolvedServingPlayer(live);
@@ -1815,6 +1824,7 @@ export function umpireSideout(
       past: remember(live),
       server: 2,
       servingPlayer: current == null ? null : partnerIndex(current),
+      openingTurn: false,
     });
   }
   const nextSide = live.serving === "a" ? "b" : "a";
@@ -1825,6 +1835,7 @@ export function umpireSideout(
     serving: nextSide,
     server: 1,
     servingPlayer: nextStart,
+    openingTurn: false,
   });
 }
 
@@ -1852,6 +1863,10 @@ export function umpireUndo(
       previous.openingSide === "a" || previous.openingSide === "b"
         ? previous.openingSide
         : (live.openingSide ?? null),
+    openingTurn:
+      previous.openingTurn === true || previous.openingTurn === false
+        ? previous.openingTurn
+        : (live.openingTurn ?? null),
     past: live.past.slice(0, -1),
   });
 }
@@ -3711,6 +3726,10 @@ function sanitizeLive(value: unknown): RallyLive | null {
         ? live.openingSide
         : null,
     servingPlayer: playerSlot(live.servingPlayer),
+    openingTurn:
+      live.openingTurn === true || live.openingTurn === false
+        ? live.openingTurn
+        : null,
     umpireName: cleanUmpireName(live.umpireName),
     umpireId:
       typeof live.umpireId === "string" && live.umpireId.trim()
