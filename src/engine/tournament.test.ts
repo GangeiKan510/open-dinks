@@ -1750,6 +1750,27 @@ describe("umpire rally", () => {
     });
   });
 
+  it("keeps the tapped opening server when an older score has no serving player", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpirePoint(state, matchId);
+    const live = state.matches[0]!.live!;
+    state = {
+      ...state,
+      matches: state.matches.map((match) =>
+        match.id === matchId
+          ? { ...match, live: { ...live, servingPlayer: null } }
+          : match,
+      ),
+    };
+    expect(state.matches[0]?.live?.servingPlayer ?? null).toBeNull();
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    expect(state.matches[0]?.live?.servingPlayer).toBe(1);
+  });
+
   it("returns the opening team on the tapped first server", () => {
     const startedMatch = started();
     let state = startedMatch.state;

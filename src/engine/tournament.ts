@@ -1445,6 +1445,41 @@ export function servingPlayerIndex(
   return server === 1 ? startPlayer : partnerIndex(startPlayer);
 }
 
+/** Opening team still on its first service turn, including older scores. */
+export function openingFirstTurn(live: {
+  serving: RallySide | null;
+  openingSide?: RallySide | null;
+  past?: { serving: RallySide | null }[];
+}): boolean {
+  if (live.serving == null) return false;
+  if (
+    (live.openingSide === "a" || live.openingSide === "b") &&
+    live.openingSide !== live.serving
+  ) {
+    return false;
+  }
+  return (live.past ?? []).every(
+    (snap) => snap.serving == null || snap.serving === live.serving,
+  );
+}
+
+export function liveServingPlayer(live: {
+  serving: RallySide | null;
+  server: 1 | 2;
+  servingPlayer?: 0 | 1 | null;
+  firstServerA: 0 | 1 | null;
+  firstServerB: 0 | 1 | null;
+  openingSide?: RallySide | null;
+  past?: { serving: RallySide | null }[];
+}): 0 | 1 | null {
+  const slot = playerSlot(live.servingPlayer);
+  if (slot != null) return slot;
+  if (!live.serving) return null;
+  const start = live.serving === "a" ? live.firstServerA : live.firstServerB;
+  if (openingFirstTurn(live) && live.server === 2) return start;
+  return servingPlayerIndex(start, live.server);
+}
+
 /** The serving side for this rally. Doubles starts on server 2; singles on 1. */
 export function umpireChooseSide(
   state: TournamentState,
@@ -1515,7 +1550,13 @@ export function umpireSetFirstServer(
       : openingServe
         ? playerIndex
         : live.servingPlayer == null
-          ? servingPlayerIndex(playerIndex, live.server)
+          ? liveServingPlayer({
+              ...live,
+              servingPlayer: null,
+              ...(side === "a"
+                ? { firstServerA: playerIndex }
+                : { firstServerB: playerIndex }),
+            })
           : live.servingPlayer;
   return writeLive(state, matchId, {
     ...live,
@@ -1566,11 +1607,7 @@ export function umpireSetServer(
 }
 
 function resolvedServingPlayer(live: RallyLive): 0 | 1 | null {
-  const slot = playerSlot(live.servingPlayer);
-  if (slot != null) return slot;
-  if (!live.serving) return null;
-  const start = live.serving === "a" ? live.firstServerA : live.firstServerB;
-  return servingPlayerIndex(start, live.server);
+  return liveServingPlayer(live);
 }
 
 function assertNoTimeout(match: TournamentMatch) {

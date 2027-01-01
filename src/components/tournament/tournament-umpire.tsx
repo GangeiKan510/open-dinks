@@ -26,6 +26,7 @@ import {
   umpireSetGameUmpire,
   umpireSetServer,
   servingPlayerIndex,
+  liveServingPlayer,
   umpireSideout,
   umpireStartTimeout,
   umpireEndTimeout,
@@ -1024,7 +1025,9 @@ function UmpireMatch({
         : null;
   const servingSlot = singles
     ? 0
-    : (live?.servingPlayer ?? servingPlayerIndex(servingFirst, server));
+    : live
+      ? liveServingPlayer(live)
+      : servingPlayerIndex(servingFirst, server);
   const servingPlayer = singles
     ? (servingPlayers?.[0] ?? null)
     : servingPlayers && servingSlot != null
@@ -1074,7 +1077,7 @@ function UmpireMatch({
           score={scoreA}
           serving={serving === "a"}
           server={server}
-          servingPlayer={live?.servingPlayer ?? null}
+          servingPlayer={live ? liveServingPlayer(live) : null}
           singles={singles}
           onChooseSide={() => onChooseSide("a")}
           onSetFirstServer={(playerIndex) => onSetFirstServer("a", playerIndex)}
@@ -1087,7 +1090,7 @@ function UmpireMatch({
           score={scoreB}
           serving={serving === "b"}
           server={server}
-          servingPlayer={live?.servingPlayer ?? null}
+          servingPlayer={live ? liveServingPlayer(live) : null}
           singles={singles}
           onChooseSide={() => onChooseSide("b")}
           onSetFirstServer={(playerIndex) => onSetFirstServer("b", playerIndex)}
