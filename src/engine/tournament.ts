@@ -35,6 +35,8 @@ export interface RallySnapshot {
   server: 1 | 2;
   /** Player serving on this rally. Absent on older live scores. */
   servingPlayer?: 0 | 1 | null;
+  /** Team that served the opening rally. Absent on older live scores. */
+  openingSide?: RallySide | null;
 }
 
 /** Rally in progress. Doubles starts on the second server. */
@@ -1374,6 +1376,7 @@ function remember(live: RallyLive): RallySnapshot[] {
       serving: live.serving,
       server: live.server,
       servingPlayer: live.servingPlayer ?? null,
+      openingSide: live.openingSide ?? null,
     },
   ];
   return past.length > 40 ? past.slice(past.length - 40) : past;
@@ -1445,24 +1448,33 @@ export function umpireChooseSide(
   assertNoTimeout(match);
   const live = ensureLive(match, state.format);
   const startPlayer = side === "a" ? live.firstServerA : live.firstServerB;
+  const openingKnown = live.openingSide === "a" || live.openingSide === "b";
   const openingServe =
     live.scoreA === 0 &&
     live.scoreB === 0 &&
     live.server === (state.format === "singles" ? 1 : 2) &&
     (live.serving == null ||
-      live.openingSide == null ||
+      !openingKnown ||
       live.serving === live.openingSide);
-  const openingSide = openingServe ? side : (live.openingSide ?? side);
+  const openingSide = openingServe
+    ? side
+    : openingKnown
+      ? live.openingSide
+      : null;
+  const servingPlayer =
+    live.serving === side && live.servingPlayer != null
+      ? live.servingPlayer
+      : servingPlayerIndex(
+          startPlayer,
+          live.server,
+          openingSide == null ? null : openingSide === side,
+        );
   return writeLive(state, matchId, {
     ...live,
     past: remember(live),
     serving: side,
     openingSide,
-    servingPlayer: servingPlayerIndex(
-      startPlayer,
-      live.server,
-      openingSide === side,
-    ),
+    servingPlayer,
   });
 }
 
@@ -1487,14 +1499,18 @@ export function umpireSetFirstServer(
     throw new TournamentError("Pick one of the two players.");
   }
   const live = ensureLive(match, state.format);
-  const openingSide =
-    live.serving === side ? (live.openingSide ?? side) : live.openingSide;
+  const openingKnown = live.openingSide === "a" || live.openingSide === "b";
   const openingServe =
     live.serving === side &&
     live.server === 2 &&
     live.scoreA === 0 &&
     live.scoreB === 0 &&
-    (live.openingSide == null || live.openingSide === side);
+    (!openingKnown || live.openingSide === side);
+  const openingSide = openingKnown
+    ? live.openingSide
+    : openingServe
+      ? side
+      : null;
   const teamOpened = openingSide == null ? null : openingSide === side;
   const servingPlayer =
     live.serving !== side
@@ -1786,6 +1802,10 @@ export function umpireUndo(
       previous.servingPlayer === 0 || previous.servingPlayer === 1
         ? previous.servingPlayer
         : null,
+    openingSide:
+      previous.openingSide === "a" || previous.openingSide === "b"
+        ? previous.openingSide
+        : (live.openingSide ?? null),
     past: live.past.slice(0, -1),
   });
 }
