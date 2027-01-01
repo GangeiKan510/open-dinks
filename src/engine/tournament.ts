@@ -1367,15 +1367,20 @@ function ensureLive(
   return freshLive(match.games.length, format);
 }
 
-/** True until the first sideout or point. Switching the opening team still counts. */
-function rallyStillOpening(live: RallyLive, format: TournamentFormat): boolean {
-  const openingServer = format === "singles" ? 1 : 2;
+/** True until the first sideout or point. Server-number taps still count. */
+function rallyStillOpening(live: RallyLive): boolean {
   if (live.scoreA !== 0 || live.scoreB !== 0) return false;
-  if (live.serving != null && live.server !== openingServer) return false;
+  const opener =
+    live.openingSide === "a" || live.openingSide === "b"
+      ? live.openingSide
+      : live.serving;
+  if (live.serving != null && opener != null && live.serving !== opener) {
+    return false;
+  }
   return live.past.every((snap) => {
     if (snap.scoreA !== 0 || snap.scoreB !== 0) return false;
-    if (snap.serving == null) return true;
-    return snap.server === openingServer;
+    if (snap.serving == null || opener == null) return true;
+    return snap.serving === opener;
   });
 }
 
@@ -1461,8 +1466,7 @@ export function umpireChooseSide(
   const live = ensureLive(match, state.format);
   const startPlayer = side === "a" ? live.firstServerA : live.firstServerB;
   const openingKnown = live.openingSide === "a" || live.openingSide === "b";
-  const openingServe =
-    live.serving == null || rallyStillOpening(live, state.format);
+  const openingServe = live.serving == null || rallyStillOpening(live);
   const openingSide = openingServe
     ? side
     : openingKnown
@@ -1507,8 +1511,7 @@ export function umpireSetFirstServer(
   }
   const live = ensureLive(match, state.format);
   const openingKnown = live.openingSide === "a" || live.openingSide === "b";
-  const openingServe =
-    live.serving === side && rallyStillOpening(live, state.format);
+  const openingServe = live.serving === side && rallyStillOpening(live);
   const openingSide = openingKnown
     ? live.openingSide
     : openingServe
