@@ -1504,7 +1504,9 @@ export function umpireChooseSide(
   const servingPlayer =
     live.serving === side && live.servingPlayer != null
       ? live.servingPlayer
-      : openingServe && live.server === 2
+      : (openingServe ||
+            openingFirstTurn({ ...live, serving: side, openingSide })) &&
+          live.server === 2
         ? startPlayer
         : servingPlayerIndex(startPlayer, live.server);
   return writeLive(state, matchId, {
@@ -1595,8 +1597,11 @@ export function umpireSetServer(
       ? server === live.server || current == null
         ? current
         : partnerIndex(current)
-      : rallyStillOpening(live) && server === 2
-        ? start
+      : (server === live.server && current != null) ||
+          (openingFirstTurn(live) && server === 2)
+        ? server === live.server && current != null
+          ? current
+          : start
         : servingPlayerIndex(start, server);
   return writeLive(state, matchId, {
     ...live,

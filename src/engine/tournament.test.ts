@@ -1771,6 +1771,34 @@ describe("umpire rally", () => {
     expect(state.matches[0]?.live?.servingPlayer).toBe(1);
   });
 
+  it("keeps the tapped opening server after a point when the server number is corrected", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpirePoint(state, matchId);
+    state = umpireSetServer(state, matchId, 1);
+    state = umpireSetServer(state, matchId, 2);
+    expect(state.matches[0]?.live).toMatchObject({
+      scoreB: 1,
+      server: 2,
+      servingPlayer: 1,
+    });
+
+    const scored = state.matches[0]!.live!;
+    state = {
+      ...state,
+      matches: state.matches.map((match) =>
+        match.id === matchId
+          ? { ...match, live: { ...scored, servingPlayer: null } }
+          : match,
+      ),
+    };
+    state = umpireChooseSide(state, matchId, "b");
+    expect(state.matches[0]?.live?.servingPlayer).toBe(1);
+  });
+
   it("returns the opening team on the tapped first server", () => {
     const startedMatch = started();
     let state = startedMatch.state;
