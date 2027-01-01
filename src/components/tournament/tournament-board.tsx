@@ -713,7 +713,12 @@ function CourtTile({
       {timeout ? (
         <p className="mb-2 text-sm font-medium text-[var(--highlight)]">
           {timeout.kind === "medical" ? "Medical timeout" : "Timeout"}{" "}
-          {formatTimeoutClock(timeoutRemainingMs(timeout, now))}
+          {formatTimeoutClock(
+            Math.min(
+              timeout.durationSeconds * 1000,
+              timeoutRemainingMs(timeout, now),
+            ),
+          )}
         </p>
       ) : null}
       <ScoreLine

@@ -997,7 +997,12 @@ function UmpireMatch({
   const timeoutRunning = timeout != null;
   const canScore = serving != null && !timeoutRunning;
   const canUndo = (live?.past.length ?? 0) > 0 && !timeoutRunning;
-  const remainingMs = timeout ? timeoutRemainingMs(timeout, clockNow) : 0;
+  const remainingMs = timeout
+    ? Math.min(
+        timeout.durationSeconds * 1000,
+        timeoutRemainingMs(timeout, clockNow),
+      )
+    : 0;
 
   useEffect(() => {
     if (!timeoutRunning) return;

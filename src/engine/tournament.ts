@@ -1730,12 +1730,15 @@ export function umpireSideout(
     });
   }
   const nextSide = live.serving === "a" ? "b" : "a";
+  const nextStart = nextSide === "a" ? live.firstServerA : live.firstServerB;
+  const nextOpened =
+    live.openingSide == null ? null : live.openingSide === nextSide;
   return writeLive(state, matchId, {
     ...live,
     past: remember(live),
     serving: nextSide,
     server: 1,
-    servingPlayer: nextSide === "a" ? live.firstServerA : live.firstServerB,
+    servingPlayer: servingPlayerIndex(nextStart, 1, nextOpened),
   });
 }
 
