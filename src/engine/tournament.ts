@@ -1448,7 +1448,10 @@ export function umpireChooseSide(
   const openingServe =
     live.scoreA === 0 &&
     live.scoreB === 0 &&
-    live.server === (state.format === "singles" ? 1 : 2);
+    live.server === (state.format === "singles" ? 1 : 2) &&
+    (live.serving == null ||
+      live.openingSide == null ||
+      live.serving === live.openingSide);
   const openingSide = openingServe ? side : (live.openingSide ?? side);
   return writeLive(state, matchId, {
     ...live,
@@ -1486,21 +1489,27 @@ export function umpireSetFirstServer(
   const live = ensureLive(match, state.format);
   const openingSide =
     live.serving === side ? (live.openingSide ?? side) : live.openingSide;
-  const teamOpened =
-    live.openingSide == null && live.serving === side && live.server === 2
-      ? true
-      : openingSide == null
-        ? null
-        : openingSide === side;
+  const openingServe =
+    live.serving === side &&
+    live.server === 2 &&
+    live.scoreA === 0 &&
+    live.scoreB === 0 &&
+    (live.openingSide == null || live.openingSide === side);
+  const teamOpened = openingSide == null ? null : openingSide === side;
+  const servingPlayer =
+    live.serving !== side
+      ? live.servingPlayer
+      : openingServe
+        ? playerIndex
+        : live.servingPlayer == null
+          ? servingPlayerIndex(playerIndex, live.server, teamOpened)
+          : live.servingPlayer;
   return writeLive(state, matchId, {
     ...live,
     ...(side === "a"
       ? { firstServerA: playerIndex }
       : { firstServerB: playerIndex }),
-    servingPlayer:
-      live.serving === side
-        ? servingPlayerIndex(playerIndex, live.server, teamOpened)
-        : live.servingPlayer,
+    servingPlayer,
     openingSide,
   });
 }

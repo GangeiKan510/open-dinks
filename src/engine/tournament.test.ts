@@ -1813,6 +1813,49 @@ describe("umpire rally", () => {
     });
   });
 
+  it("does not treat a scoreless second-server return as a new opening serve", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 2,
+      openingSide: "b",
+      servingPlayer: 1,
+    });
+
+    state = umpireChooseSide(state, matchId, "a");
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 2,
+      openingSide: "b",
+      servingPlayer: 1,
+    });
+  });
+
+  it("keeps the serving partner when the first-server mark is moved on server 2", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live?.servingPlayer).toBe(1);
+
+    state = umpireSetFirstServer(state, matchId, "a", 1);
+    expect(state.matches[0]?.live).toMatchObject({
+      firstServerA: 1,
+      servingPlayer: 1,
+    });
+  });
+
   it("starts a regular timeout at two minutes and a medical timeout at fifteen", () => {
     const event = createTournamentEvent();
     expect(event.regularTimeoutSeconds).toBe(DEFAULT_REGULAR_TIMEOUT_SECONDS);
