@@ -65,9 +65,18 @@ import {
   umpireSetGameUmpire,
   umpireReleaseMatch,
   umpireSetFirstServer,
+  servingPlayerIndex,
+  liveServingPlayer,
   umpireSetServer,
   umpireSideout,
+  umpireStartTimeout,
+  umpireEndTimeout,
   umpireUndo,
+  formatTimeoutClock,
+  timeoutRemainingMs,
+  setTimeoutSettings,
+  DEFAULT_REGULAR_TIMEOUT_SECONDS,
+  DEFAULT_MEDICAL_TIMEOUT_SECONDS,
   wildcardTeamIds,
   UMPIRE_CLAIM_STALE_MS,
   TournamentError,
@@ -1672,6 +1681,592 @@ describe("umpire rally", () => {
     expect(state.matches[0]?.live).toMatchObject({ serving: "b", server: 1 });
   });
 
+  it("makes the tapped player the one serving on the opening doubles serve", () => {
+    expect(servingPlayerIndex(1, 2)).toBe(0);
+    expect(servingPlayerIndex(1, 1)).toBe(1);
+    expect(servingPlayerIndex(0, 1)).toBe(0);
+    expect(servingPlayerIndex(0, 2)).toBe(1);
+
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireChooseSide(state, matchId, "b");
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
+      server: 2,
+      firstServerB: 1,
+      openingSide: "b",
+    });
+    expect(
+      servingPlayerIndex(state.matches[0]!.live!.firstServerB ?? null, 2),
+    ).toBe(0);
+    expect(state.matches[0]?.live?.servingPlayer).toBe(1);
+
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    expect(
+      servingPlayerIndex(state.matches[0]!.live!.firstServerA ?? null, 1),
+    ).toBe(0);
+  });
+
+  it("fills the player the umpire tapped, even if the rally has no opening side", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireChooseSide(state, matchId, "b");
+    const live = state.matches[0]!.live!;
+    state = {
+      ...state,
+      matches: state.matches.map((match) =>
+        match.id === matchId
+          ? { ...match, live: { ...live, openingSide: null } }
+          : match,
+      ),
+    };
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
+      firstServerB: 1,
+      servingPlayer: 1,
+    });
+
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 1,
+    });
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    expect(state.matches[0]?.live?.servingPlayer).toBe(0);
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 2,
+      servingPlayer: 1,
+    });
+    state = umpireUndo(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 1,
+      servingPlayer: 0,
+    });
+  });
+
+  it("keeps the tapped opening server when an older score has no serving player", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpirePoint(state, matchId);
+    const live = state.matches[0]!.live!;
+    state = {
+      ...state,
+      matches: state.matches.map((match) =>
+        match.id === matchId
+          ? { ...match, live: { ...live, servingPlayer: null } }
+          : match,
+      ),
+    };
+    expect(state.matches[0]?.live?.servingPlayer ?? null).toBeNull();
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    expect(state.matches[0]?.live?.servingPlayer).toBe(1);
+  });
+
+  it("keeps the tapped opening server after a point when the server number is corrected", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpirePoint(state, matchId);
+    state = umpireSetServer(state, matchId, 1);
+    state = umpireSetServer(state, matchId, 2);
+    expect(state.matches[0]?.live).toMatchObject({
+      scoreB: 1,
+      server: 2,
+      servingPlayer: 1,
+    });
+
+    const scored = state.matches[0]!.live!;
+    state = {
+      ...state,
+      matches: state.matches.map((match) =>
+        match.id === matchId
+          ? { ...match, live: { ...scored, servingPlayer: null } }
+          : match,
+      ),
+    };
+    state = umpireChooseSide(state, matchId, "b");
+    expect(state.matches[0]?.live?.servingPlayer).toBe(1);
+  });
+
+  it("returns the opening team on the tapped first server", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireChooseSide(state, matchId, "b");
+    expect(state.matches[0]?.live?.servingPlayer).toBe(1);
+
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 1,
+      servingPlayer: 0,
+    });
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 2,
+      servingPlayer: 1,
+    });
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
+      server: 1,
+      servingPlayer: 1,
+    });
+  });
+
+  it("keeps the first server serving when the opening team is corrected on server 1", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
+      server: 1,
+      servingPlayer: 1,
+    });
+
+    state = umpireChooseSide(state, matchId, "b");
+    expect(state.matches[0]?.live?.servingPlayer).toBe(1);
+
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    expect(state.matches[0]?.live).toMatchObject({
+      firstServerB: 1,
+      servingPlayer: 1,
+    });
+  });
+
+  it("does not treat a scoreless second-server return as a new opening serve", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 2,
+      openingSide: "b",
+      servingPlayer: 1,
+    });
+
+    state = umpireChooseSide(state, matchId, "a");
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 2,
+      openingSide: "b",
+      servingPlayer: 1,
+    });
+  });
+
+  it("keeps the serving partner when the first-server mark is moved on server 2", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live?.servingPlayer).toBe(1);
+
+    state = umpireSetFirstServer(state, matchId, "a", 1);
+    expect(state.matches[0]?.live).toMatchObject({
+      firstServerA: 1,
+      servingPlayer: 1,
+    });
+  });
+
+  it("restores the opening team when the umpire undoes a serve switch", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireChooseSide(state, matchId, "a");
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      openingSide: "a",
+      servingPlayer: 0,
+    });
+
+    state = umpireUndo(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
+      openingSide: "b",
+      servingPlayer: 1,
+    });
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 1,
+      servingPlayer: 0,
+    });
+  });
+
+  it("keeps the current server when the serving team is tapped again", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    state = umpireSetFirstServer(state, matchId, "a", 1);
+    expect(state.matches[0]?.live?.servingPlayer).toBe(1);
+
+    state = umpireChooseSide(state, matchId, "a");
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      server: 2,
+      servingPlayer: 1,
+    });
+  });
+
+  it("does not invent an opening team on an older live score", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireChooseSide(state, matchId, "a");
+    state = umpirePoint(state, matchId);
+    const live = state.matches[0]!.live!;
+    state = {
+      ...state,
+      matches: state.matches.map((match) =>
+        match.id === matchId
+          ? { ...match, live: { ...live, openingSide: null } }
+          : match,
+      ),
+    };
+
+    state = umpireChooseSide(state, matchId, "a");
+    expect(state.matches[0]?.live?.openingSide ?? null).toBeNull();
+  });
+
+  it("does not reopen the first serve after scoreless sideouts bring the opening team back", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
+      server: 2,
+      scoreA: 0,
+      scoreB: 0,
+      openingSide: "b",
+      servingPlayer: 0,
+    });
+
+    state = umpireSetFirstServer(state, matchId, "b", 0);
+    expect(state.matches[0]?.live).toMatchObject({
+      firstServerB: 0,
+      servingPlayer: 0,
+    });
+
+    state = umpireChooseSide(state, matchId, "a");
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      openingSide: "b",
+    });
+  });
+
+  it("still records the opening team if the server number was tapped first", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireSetServer(state, matchId, 1);
+    state = umpireSetServer(state, matchId, 2);
+    state = umpireChooseSide(state, matchId, "b");
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
+      server: 2,
+      openingSide: "b",
+      firstServerB: 1,
+      servingPlayer: 1,
+    });
+  });
+
+  it("keeps the opening serve after the server number is corrected", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSetServer(state, matchId, 1);
+    state = umpireSetServer(state, matchId, 2);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
+      server: 2,
+      openingSide: "b",
+    });
+
+    state = umpireSetFirstServer(state, matchId, "b", 0);
+    expect(state.matches[0]?.live).toMatchObject({
+      firstServerB: 0,
+      servingPlayer: 0,
+    });
+
+    state = umpireChooseSide(state, matchId, "a");
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "a",
+      openingSide: "a",
+      servingPlayer: 0,
+    });
+  });
+
+  it("puts server 1 back on the first server when that mark is corrected", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSetServer(state, matchId, 1);
+    expect(state.matches[0]?.live).toMatchObject({
+      server: 1,
+      servingPlayer: 1,
+    });
+
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    expect(state.matches[0]?.live).toMatchObject({
+      server: 1,
+      firstServerB: 1,
+      servingPlayer: 1,
+    });
+  });
+
+  it("moves the opening serve when the first-server mark is corrected after a point", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpirePoint(state, matchId);
+    state = umpireSetFirstServer(state, matchId, "b", 0);
+    expect(state.matches[0]?.live).toMatchObject({
+      firstServerB: 0,
+      servingPlayer: 0,
+    });
+    state = umpireUndo(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      firstServerB: 1,
+      servingPlayer: 1,
+    });
+  });
+
+  it("restores the opening serve when the first sideout is undone on an older score", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSideout(state, matchId);
+    const live = state.matches[0]!.live!;
+    state = {
+      ...state,
+      matches: state.matches.map((match) =>
+        match.id === matchId
+          ? {
+              ...match,
+              live: {
+                ...live,
+                openingTurn: false,
+                past: live.past.map((snap) => ({ ...snap, openingTurn: null })),
+              },
+            }
+          : match,
+      ),
+    };
+    state = umpireUndo(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
+      server: 2,
+      openingTurn: true,
+      servingPlayer: 1,
+    });
+  });
+
+  it("keeps the later server-2 partner after the undo history drops the first sideout", () => {
+    const startedMatch = started();
+    let state = startedMatch.state;
+    const { matchId } = startedMatch;
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    state = umpireSetFirstServer(state, matchId, "a", 0);
+    state = umpireChooseSide(state, matchId, "b");
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    const live = state.matches[0]!.live!;
+    const filler = Array.from({ length: 41 }, () => ({
+      scoreA: 0,
+      scoreB: 0,
+      serving: "b" as const,
+      server: 2 as const,
+      servingPlayer: 0 as const,
+      openingSide: "b" as const,
+      openingTurn: false,
+    }));
+    state = {
+      ...state,
+      matches: state.matches.map((match) =>
+        match.id === matchId
+          ? {
+              ...match,
+              live: {
+                ...live,
+                servingPlayer: null,
+                past: filler,
+              },
+            }
+          : match,
+      ),
+    };
+    expect(liveServingPlayer(state.matches[0]!.live!)).toBe(0);
+
+    state = umpireSetFirstServer(state, matchId, "b", 1);
+    expect(state.matches[0]?.live).toMatchObject({
+      firstServerB: 1,
+      openingTurn: false,
+      servingPlayer: 0,
+    });
+    state = umpireChooseSide(state, matchId, "b");
+    expect(state.matches[0]?.live).toMatchObject({
+      openingTurn: false,
+      servingPlayer: 0,
+    });
+  });
+
+  it("starts a regular timeout at two minutes and a medical timeout at fifteen", () => {
+    const event = createTournamentEvent();
+    expect(event.regularTimeoutSeconds).toBe(DEFAULT_REGULAR_TIMEOUT_SECONDS);
+    expect(event.medicalTimeoutSeconds).toBe(DEFAULT_MEDICAL_TIMEOUT_SECONDS);
+    expect(DEFAULT_REGULAR_TIMEOUT_SECONDS).toBe(120);
+    expect(DEFAULT_MEDICAL_TIMEOUT_SECONDS).toBe(900);
+
+    const startedMatch = started();
+    let state = umpireChooseSide(startedMatch.state, startedMatch.matchId, "a");
+    const startedAt = 1_700_000_000_000;
+    state = umpireStartTimeout(
+      state,
+      startedMatch.matchId,
+      "regular",
+      event.regularTimeoutSeconds,
+      undefined,
+      startedAt,
+    );
+    expect(state.matches[0]?.live?.timeout).toEqual({
+      kind: "regular",
+      startedAt,
+      durationSeconds: 120,
+    });
+    expect(
+      timeoutRemainingMs(state.matches[0]!.live!.timeout!, startedAt + 15_000),
+    ).toBe(105_000);
+    expect(formatTimeoutClock(105_000)).toBe("1:45");
+
+    state = umpireEndTimeout(state, startedMatch.matchId);
+    state = umpireStartTimeout(
+      state,
+      startedMatch.matchId,
+      "medical",
+      event.medicalTimeoutSeconds,
+      undefined,
+      startedAt,
+    );
+    expect(state.matches[0]?.live?.timeout).toMatchObject({
+      kind: "medical",
+      durationSeconds: 900,
+    });
+    expect(formatTimeoutClock(900_000)).toBe("15:00");
+  });
+
+  it("uses the adjusted timeout lengths and blocks scoring until the timeout ends", () => {
+    const event = setTimeoutSettings(createTournamentEvent(), {
+      regularTimeoutSeconds: 90,
+      medicalTimeoutSeconds: 600,
+    });
+    expect(event.regularTimeoutSeconds).toBe(90);
+    expect(event.medicalTimeoutSeconds).toBe(600);
+    expect(() =>
+      setTimeoutSettings(event, { regularTimeoutSeconds: 10 }),
+    ).toThrow(/30 seconds/i);
+    expect(() =>
+      setTimeoutSettings(event, { medicalTimeoutSeconds: 40 * 60 }),
+    ).toThrow(/30 minutes/i);
+
+    const startedMatch = started();
+    let state = umpireChooseSide(startedMatch.state, startedMatch.matchId, "a");
+    state = umpirePoint(state, startedMatch.matchId);
+    state = umpireStartTimeout(
+      state,
+      startedMatch.matchId,
+      "regular",
+      event.regularTimeoutSeconds,
+    );
+    expect(() => umpirePoint(state, startedMatch.matchId)).toThrow(/timeout/i);
+    expect(() => umpireSideout(state, startedMatch.matchId)).toThrow(
+      /timeout/i,
+    );
+    expect(() => umpireUndo(state, startedMatch.matchId)).toThrow(/timeout/i);
+    expect(() =>
+      umpireStartTimeout(
+        state,
+        startedMatch.matchId,
+        "medical",
+        event.medicalTimeoutSeconds,
+      ),
+    ).toThrow(/already/i);
+
+    state = umpireEndTimeout(state, startedMatch.matchId);
+    expect(state.matches[0]?.live?.timeout).toBeNull();
+    state = umpirePoint(state, startedMatch.matchId);
+    expect(state.matches[0]?.live?.scoreA).toBe(2);
+  });
+
+  it("fills missing timeout settings on an older saved event", () => {
+    const event = createTournamentEvent({ name: "EARLY DINKERS CUP" });
+    const older = {
+      ...event,
+      regularTimeoutSeconds: undefined,
+      medicalTimeoutSeconds: undefined,
+    } as unknown as typeof event;
+    const normalized = normalizeTournamentEvent(older);
+    expect(normalized.regularTimeoutSeconds).toBe(120);
+    expect(normalized.medicalTimeoutSeconds).toBe(900);
+  });
+
   it("saves a finished game and keeps a second game on the same match", () => {
     let state = setDrawSettings(createTournament({ courtCount: 1 }), {
       bracketCount: 1,
@@ -1837,6 +2432,13 @@ describe("umpire rally", () => {
     state = umpireUndo(state, matchId);
     expect(state.matches[0]?.live).toMatchObject({
       scoreA: 0,
+      firstServerA: 0,
+      firstServerB: 1,
+    });
+    state = umpireSideout(state, matchId);
+    state = umpireSideout(state, matchId);
+    expect(state.matches[0]?.live).toMatchObject({
+      serving: "b",
       firstServerA: 0,
       firstServerB: 1,
     });

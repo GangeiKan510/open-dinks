@@ -8,6 +8,7 @@ import {
   renameTeam,
   reportMatchScore,
   setDrawSettings,
+  setTimeoutSettings,
   updateTournamentDetails,
   type TournamentEvent,
 } from "@/engine/tournament";
@@ -125,6 +126,20 @@ describe("director desk patches", () => {
       division: "Mixed 3.5",
       pointsToQuarters: 15,
     });
+  });
+
+  it("treats a timeout length change as a desk-only change", () => {
+    const before = drawnEvent();
+    const after = setTimeoutSettings(before, { regularTimeoutSeconds: 90 });
+
+    expect(isDirectorDeskOnlyChange(before, after)).toBe(true);
+    expect(directorDeskPatch(before, after)).toEqual({
+      regularTimeoutSeconds: 90,
+    });
+    expect(
+      applyDirectorDeskPatch(before, directorDeskPatch(before, after))
+        .regularTimeoutSeconds,
+    ).toBe(90);
   });
 
   it("does not treat a reported score as a desk-only change", () => {
