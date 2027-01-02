@@ -14,8 +14,8 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 const APPLIES = [
-  { id: "any", label: "Club and tournament" },
-  { id: "club", label: "Club month" },
+  { id: "any", label: "Plans and tournament" },
+  { id: "club", label: "Open play and club plans" },
   { id: "day", label: "Tournament days" },
 ] as const;
 

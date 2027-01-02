@@ -1,6 +1,7 @@
 import {
   resolveFeatureAccess,
   withBillingAllowlist,
+  type ClubPlan,
   type ClubStatus,
   type FeatureAccess,
 } from "@/lib/entitlements";
@@ -30,9 +31,14 @@ const OPEN_ACCESS: LoadedFeatureAccess = {
   awaitingPlanChoice: false,
   comped: false,
   clubPeriodEnd: null,
+  clubPlan: null,
+  clubPeriodStart: null,
+  clubDaysLeft: 0,
   tournamentStartsOn: null,
   tournamentThrough: null,
   tournamentGrace: false,
+  miniTournament: false,
+  miniTournamentDates: [],
   schemaReady: false,
 };
 
@@ -41,7 +47,12 @@ function isMissingChoiceColumn(
 ): boolean {
   if (!error) return false;
   if (error.code === "42703" || error.code === "PGRST204") return true;
-  return (error.message ?? "").toLowerCase().includes("choice_made_at");
+  const message = (error.message ?? "").toLowerCase();
+  return (
+    message.includes("choice_made_at") ||
+    message.includes("club_plan") ||
+    message.includes("club_period_start")
+  );
 }
 
 function isClubStatus(value: string): value is ClubStatus {
@@ -53,6 +64,10 @@ function isClubStatus(value: string): value is ClubStatus {
   );
 }
 
+function isClubPlan(value: string | null | undefined): value is ClubPlan {
+  return value === "open_play" || value === "club";
+}
+
 export async function loadFeatureAccess(
   supabase: ServerClient,
   facilityId: string,
@@ -61,16 +76,60 @@ export async function loadFeatureAccess(
 ): Promise<LoadedFeatureAccess> {
   const passesResult = await supabase
     .from("tournament_passes")
-    .select("starts_on, ends_on")
+    .select("starts_on, ends_on, source, tier")
     .eq("facility_id", facilityId);
+  let passRows: {
+    starts_on: string;
+    ends_on: string;
+    source?: string | null;
+    tier?: string | null;
+  }[] = passesResult.data ?? [];
+  let passesError = passesResult.error;
+  if (
+    passesResult.error &&
+    (passesResult.error.code === "42703" ||
+      passesResult.error.code === "PGRST204" ||
+      (passesResult.error.message ?? "").toLowerCase().includes("source") ||
+      (passesResult.error.message ?? "").toLowerCase().includes("tier"))
+  ) {
+    const fallback = await supabase
+      .from("tournament_passes")
+      .select("starts_on, ends_on, source")
+      .eq("facility_id", facilityId);
+    if (
+      fallback.error &&
+      (fallback.error.code === "42703" ||
+        fallback.error.code === "PGRST204" ||
+        (fallback.error.message ?? "").toLowerCase().includes("source"))
+    ) {
+      const bare = await supabase
+        .from("tournament_passes")
+        .select("starts_on, ends_on")
+        .eq("facility_id", facilityId);
+      passRows = bare.data ?? [];
+      passesError = bare.error;
+    } else {
+      passRows = fallback.data ?? [];
+      passesError = fallback.error;
+    }
+  }
   let choiceColumnReady = true;
   let billingResult = await supabase
     .from("facility_billing")
-    .select("trial_ends_at, club_status, club_period_end, choice_made_at")
+    .select(
+      "trial_ends_at, club_status, club_period_end, club_period_start, club_plan, choice_made_at",
+    )
     .eq("facility_id", facilityId)
     .maybeSingle();
   if (isMissingChoiceColumn(billingResult.error)) {
     choiceColumnReady = false;
+    billingResult = await supabase
+      .from("facility_billing")
+      .select("trial_ends_at, club_status, club_period_end, choice_made_at")
+      .eq("facility_id", facilityId)
+      .maybeSingle();
+  }
+  if (isMissingChoiceColumn(billingResult.error)) {
     billingResult = await supabase
       .from("facility_billing")
       .select("trial_ends_at, club_status, club_period_end")
@@ -80,7 +139,7 @@ export async function loadFeatureAccess(
 
   if (
     isMissingSchemaError(billingResult.error) ||
-    isMissingSchemaError(passesResult.error)
+    isMissingSchemaError(passesError)
   ) {
     return OPEN_ACCESS;
   }
@@ -88,8 +147,8 @@ export async function loadFeatureAccess(
   if (billingResult.error) {
     console.error("[billing] load failed", billingResult.error.code);
   }
-  if (passesResult.error) {
-    console.error("[billing] passes load failed", passesResult.error.code);
+  if (passesError) {
+    console.error("[billing] passes load failed", passesError.code);
   }
 
   const billing = billingResult.data;
@@ -97,6 +156,8 @@ export async function loadFeatureAccess(
     ? billing!.club_status
     : "none";
   const allowlisted = await currentEmailAllowlisted(supabase);
+  const clubPlanValue =
+    billing && "club_plan" in billing ? billing.club_plan : null;
   const access = withAllowlist(
     resolveFeatureAccess({
       now,
@@ -104,13 +165,27 @@ export async function loadFeatureAccess(
       trialEndsAt: billing?.trial_ends_at ?? null,
       clubStatus,
       clubPeriodEnd: billing?.club_period_end ?? null,
+      clubPlan: isClubPlan(clubPlanValue)
+        ? clubPlanValue
+        : billing?.club_period_end
+          ? "open_play"
+          : null,
+      clubPeriodStart:
+        billing && "club_period_start" in billing
+          ? (billing.club_period_start ?? null)
+          : null,
+      clubClaimedDates: passRows.flatMap((pass) =>
+        pass.source === "club" ? [pass.starts_on] : [],
+      ),
       choiceMade:
         !choiceColumnReady ||
         billingResult.error != null ||
         billing?.choice_made_at != null,
-      passes: (passesResult.data ?? []).map((pass) => ({
+      passes: passRows.map((pass) => ({
         startsOn: pass.starts_on,
         endsOn: pass.ends_on,
+        source: pass.source === "club" ? "club" : "paid",
+        tier: pass.tier === "mini" ? "mini" : "major",
       })),
     }),
     allowlisted,

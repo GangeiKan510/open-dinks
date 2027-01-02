@@ -1,17 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
+  CLUB_ANNUAL_PHP,
   CLUB_MONTHLY_PHP,
   CLUB_PRICE_CENTAVOS,
+  CLUB_TOURNAMENT_DAYS,
+  OPEN_PLAY_ANNUAL_PHP,
+  OPEN_PLAY_MONTHLY_PHP,
+  OPEN_PLAY_PRICE_CENTAVOS,
+  MINI_CATEGORY_CAP,
+  MINI_TOURNAMENT_DAY_PHP,
   TOURNAMENT_DAY_PHP,
   TOURNAMENT_WEEKEND_DAYS,
   TOURNAMENT_WEEKEND_PHP,
   addCalendarDays,
   addUtcMonths,
+  clubDatesFitAllowance,
   formatPeso,
   bracketBuildNotice,
   formatTournamentDateList,
   formatTournamentDates,
   nextClubPeriodEnd,
+  nextClubPeriodStart,
   parseTournamentDates,
   tournamentDatesPriceCentavos,
   tournamentDayRatePhp,
@@ -44,13 +53,13 @@ describe("tournament pass windows", () => {
     });
   });
 
-  it("charges 2000 for every tournament day", () => {
-    expect(tournamentDayRatePhp(1)).toBe(2000);
-    expect(tournamentDayRatePhp(3)).toBe(2000);
+  it("charges 1799 for every tournament day", () => {
+    expect(tournamentDayRatePhp(1)).toBe(1799);
+    expect(tournamentDayRatePhp(3)).toBe(1799);
     expect(
       tournamentDatesPriceCentavos(["2026-11-20", "2026-11-22", "2026-11-25"]),
-    ).toBe(600000);
-    expect(tournamentDayRatePhp(4)).toBe(2000);
+    ).toBe(539700);
+    expect(tournamentDayRatePhp(4)).toBe(1799);
     expect(
       tournamentDatesPriceCentavos([
         "2026-11-20",
@@ -58,7 +67,7 @@ describe("tournament pass windows", () => {
         "2026-11-24",
         "2026-11-27",
       ]),
-    ).toBe(800000);
+    ).toBe(719600);
   });
 
   it("keeps picked dates and rejects gaps that were not chosen", () => {
@@ -353,6 +362,59 @@ describe("tournament morning grace", () => {
     expect(access.ownedTournamentDates).toEqual(["2026-11-27"]);
     expect(access.tournamentSetup).toBe(true);
   });
+
+  it("caps a club at mini days until a major or club day is owned", () => {
+    const mini = resolveFeatureAccess(
+      snapshot({
+        passes: [
+          {
+            startsOn: "2026-11-20",
+            endsOn: "2026-11-20",
+            source: "paid",
+            tier: "mini",
+          },
+        ],
+      }),
+    );
+    expect(mini.miniTournament).toBe(true);
+    expect(mini.miniTournamentDates).toEqual(["2026-11-20"]);
+
+    const mixed = resolveFeatureAccess(
+      snapshot({
+        passes: [
+          {
+            startsOn: "2026-11-20",
+            endsOn: "2026-11-20",
+            source: "paid",
+            tier: "mini",
+          },
+          {
+            startsOn: "2026-11-21",
+            endsOn: "2026-11-21",
+            source: "paid",
+            tier: "major",
+          },
+        ],
+      }),
+    );
+    expect(mixed.miniTournament).toBe(false);
+    expect(mixed.miniTournamentDates).toEqual(["2026-11-20"]);
+
+    const club = resolveFeatureAccess(
+      snapshot({
+        passes: [
+          {
+            startsOn: "2026-11-20",
+            endsOn: "2026-11-20",
+            source: "club",
+            tier: "major",
+          },
+        ],
+      }),
+    );
+    expect(club.miniTournament).toBe(false);
+    expect(club.miniTournamentDates).toEqual([]);
+  });
 });
 
 describe("club month", () => {
@@ -371,13 +433,123 @@ describe("club month", () => {
     const next = nextClubPeriodEnd(NOW, "2026-11-01T06:00:00.000Z");
     expect(next.toISOString()).toBe("2026-12-18T06:00:00.000Z");
   });
+
+  it("adds twelve months for an annual payment", () => {
+    const next = nextClubPeriodEnd(NOW, "2026-12-01T06:00:00.000Z", 12);
+    expect(next.toISOString()).toBe("2027-12-01T06:00:00.000Z");
+  });
+
+  it("keeps the paid start when a plan is extended and resets it after a lapse", () => {
+    expect(
+      nextClubPeriodStart(
+        NOW,
+        "2026-12-01T06:00:00.000Z",
+        "2026-11-01T06:00:00.000Z",
+      ).toISOString(),
+    ).toBe("2026-11-01T06:00:00.000Z");
+    expect(
+      nextClubPeriodStart(NOW, "2026-11-01T06:00:00.000Z", null).toISOString(),
+    ).toBe(NOW.toISOString());
+  });
+});
+
+describe("club tournament allowance", () => {
+  const periodStart = "2026-11-18T06:00:00.000Z";
+  const periodEnd = "2027-11-18T06:00:00.000Z";
+
+  it("lets a club plan claim nine days in the current paid month", () => {
+    expect(CLUB_TOURNAMENT_DAYS).toBe(9);
+    expect(
+      clubDatesFitAllowance({
+        dates: [
+          "2026-11-20",
+          "2026-11-21",
+          "2026-11-22",
+          "2026-11-23",
+          "2026-11-24",
+          "2026-11-25",
+          "2026-11-26",
+          "2026-11-27",
+          "2026-11-28",
+        ],
+        claimed: [],
+        periodStart,
+        periodEnd,
+        timeZone: "Asia/Manila",
+      }),
+    ).toBe(true);
+  });
+
+  it("refuses a tenth claimed day in the same paid month", () => {
+    expect(
+      clubDatesFitAllowance({
+        dates: ["2026-11-29"],
+        claimed: [
+          "2026-11-20",
+          "2026-11-21",
+          "2026-11-22",
+          "2026-11-23",
+          "2026-11-24",
+          "2026-11-25",
+          "2026-11-26",
+          "2026-11-27",
+          "2026-11-28",
+        ],
+        periodStart,
+        periodEnd,
+        timeZone: "Asia/Manila",
+      }),
+    ).toBe(false);
+  });
+
+  it("gives the next paid month its own nine days", () => {
+    expect(
+      clubDatesFitAllowance({
+        dates: ["2026-12-20"],
+        claimed: [
+          "2026-11-20",
+          "2026-11-21",
+          "2026-11-22",
+          "2026-11-23",
+          "2026-11-24",
+          "2026-11-25",
+          "2026-11-26",
+          "2026-11-27",
+          "2026-11-28",
+        ],
+        periodStart,
+        periodEnd,
+        timeZone: "Asia/Manila",
+      }),
+    ).toBe(true);
+  });
+
+  it("refuses a claimed day after the paid club period", () => {
+    expect(
+      clubDatesFitAllowance({
+        dates: ["2027-11-19"],
+        claimed: [],
+        periodStart,
+        periodEnd,
+        timeZone: "Asia/Manila",
+      }),
+    ).toBe(false);
+  });
 });
 
 describe("prices", () => {
-  it("formats the club and tournament prices in pesos", () => {
-    expect(formatPeso(CLUB_MONTHLY_PHP)).toBe("₱799");
-    expect(formatPeso(TOURNAMENT_DAY_PHP)).toBe("₱2,000");
+  it("formats the open play, club, and tournament prices in pesos", () => {
+    expect(formatPeso(OPEN_PLAY_MONTHLY_PHP)).toBe("₱699");
+    expect(formatPeso(OPEN_PLAY_ANNUAL_PHP)).toBe("₱6,990");
+    expect(formatPeso(CLUB_MONTHLY_PHP)).toBe("₱4,999");
+    expect(formatPeso(CLUB_ANNUAL_PHP)).toBe("₱45,000");
+    expect(formatPeso(TOURNAMENT_DAY_PHP)).toBe("₱1,799");
+    expect(formatPeso(MINI_TOURNAMENT_DAY_PHP)).toBe("₱499");
     expect(formatPeso(TOURNAMENT_WEEKEND_PHP)).toBe("₱4,000");
-    expect(CLUB_PRICE_CENTAVOS).toBe(79900);
+    expect(OPEN_PLAY_PRICE_CENTAVOS).toBe(69900);
+    expect(CLUB_PRICE_CENTAVOS).toBe(499900);
+    expect(TOURNAMENT_DAY_PHP * 3).toBeGreaterThan(CLUB_MONTHLY_PHP);
+    expect(MINI_CATEGORY_CAP).toBe(6);
+    expect(MINI_TOURNAMENT_DAY_PHP * 10).toBeLessThan(CLUB_MONTHLY_PHP);
   });
 });

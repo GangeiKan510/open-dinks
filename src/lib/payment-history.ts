@@ -1,4 +1,6 @@
 import {
+  isSaleKind,
+  isSubscriptionSale,
   paymentAmountCentavos,
   saleKindLabel,
   type SaleKind,
@@ -46,10 +48,6 @@ export type GatewayPaymentRow = {
   amount_centavos: number | null;
   created_at: string;
 };
-
-function isSaleKind(value: string): value is SaleKind {
-  return value === "club" || value === "day" || value === "weekend";
-}
 
 function isProofStatus(value: string): value is PaymentHistoryStatus {
   return PROOF_STATUSES.has(value as PaymentHistoryStatus);
@@ -107,7 +105,12 @@ export function buildPaymentHistory(
       amountCentavos: proof.amount_centavos,
       listCentavos: list,
       status: proof.status,
-      datesLabel: proof.kind === "day" ? formatProofDates(proof.dates) : null,
+      datesLabel:
+        proof.kind === "day" ||
+        proof.kind === "mini" ||
+        proof.kind === "mini_upgrade"
+          ? formatProofDates(proof.dates)
+          : null,
       note: proof.status === "rejected" && note ? note : null,
       discountCode: proof.discount_code,
     });
@@ -197,8 +200,10 @@ export function filterPaymentHistory(
   const needle = input.query.trim().toLowerCase();
   const compact = needle.replace(/-/g, "");
   return items.filter((item) => {
-    if (input.kind === "club" && item.kind !== "club") return false;
-    if (input.kind === "tournament" && item.kind === "club") return false;
+    if (input.kind === "club" && !isSubscriptionSale(item.kind)) return false;
+    if (input.kind === "tournament" && isSubscriptionSale(item.kind)) {
+      return false;
+    }
     if (input.status !== "all" && item.status !== input.status) return false;
     if (!needle) return true;
     const reference = item.reference.toLowerCase();

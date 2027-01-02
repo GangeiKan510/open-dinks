@@ -229,11 +229,29 @@ export type PaidPayment = {
   reference: string;
 };
 
-const PAYMENT_KINDS = ["club", "day", "weekend"] as const;
+const PAYMENT_KINDS = [
+  "club",
+  "club_year",
+  "events",
+  "events_year",
+  "day",
+  "mini",
+  "mini_upgrade",
+  "weekend",
+] as const;
 export type ListedPaymentKind = (typeof PAYMENT_KINDS)[number];
 
 function isListedKind(value: string | undefined): value is ListedPaymentKind {
-  return value === "club" || value === "day" || value === "weekend";
+  return (
+    value === "club" ||
+    value === "club_year" ||
+    value === "events" ||
+    value === "events_year" ||
+    value === "day" ||
+    value === "mini" ||
+    value === "mini_upgrade" ||
+    value === "weekend"
+  );
 }
 
 /** Paid Payment resources. Checkout sessions cannot be listed. */

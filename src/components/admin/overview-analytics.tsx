@@ -8,7 +8,16 @@ import {
 import { formatExpenseAmount } from "@/lib/admin-expenses";
 import { saleKindLabel, type SaleKind } from "@/lib/admin-sales";
 
-const KINDS: SaleKind[] = ["club", "day", "weekend"];
+const KINDS: SaleKind[] = [
+  "club",
+  "club_year",
+  "events",
+  "events_year",
+  "day",
+  "mini",
+  "mini_upgrade",
+  "weekend",
+];
 
 function monthTitle(month: string): string {
   const [year, mon] = month.split("-").map(Number);
