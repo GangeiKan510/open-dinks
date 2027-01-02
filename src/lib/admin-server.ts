@@ -16,8 +16,8 @@ import {
 } from "@/lib/admin-expenses";
 import { ADMIN_ERROR_MESSAGES } from "@/lib/admin-messages";
 import {
+  isSaleKind,
   summarizeSales,
-  type SaleKind,
   type SaleRecord,
   type SalesSummary,
 } from "@/lib/admin-sales";
@@ -50,10 +50,6 @@ const PAGE_SIZE = 1000;
 const MAX_PAGES = 5;
 const ACTIVITY_ROWS = 40;
 const ROSTER_PAGE = 200;
-
-function isSaleKind(value: string): value is SaleKind {
-  return value === "club" || value === "day" || value === "weekend";
-}
 
 function isClubStatus(value: string): value is ClubStatus {
   return (
@@ -604,7 +600,14 @@ export function activityItems(source: ActivitySource, limit = 80) {
 export type PaymentProofReview = {
   id: string;
   facilityName: string;
-  kind: "club" | "day";
+  kind:
+    | "club"
+    | "club_year"
+    | "events"
+    | "events_year"
+    | "day"
+    | "mini"
+    | "mini_upgrade";
   amountCentavos: number;
   listCentavos: number | null;
   dates: string | null;
@@ -675,7 +678,17 @@ export async function loadPaymentProofs(): Promise<
   );
   const reviews: PaymentProofReview[] = [];
   for (const row of rows) {
-    if (row.kind !== "club" && row.kind !== "day") continue;
+    if (
+      row.kind !== "club" &&
+      row.kind !== "club_year" &&
+      row.kind !== "events" &&
+      row.kind !== "events_year" &&
+      row.kind !== "day" &&
+      row.kind !== "mini" &&
+      row.kind !== "mini_upgrade"
+    ) {
+      continue;
+    }
     const signed = await service.storage
       .from(PAYMENT_PROOF_BUCKET)
       .createSignedUrl(row.storage_path, 60 * 15);

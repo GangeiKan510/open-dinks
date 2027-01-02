@@ -388,6 +388,14 @@ export function mergeDirectorSave(
       sponsors: sponsors.value,
       regularTimeoutSeconds: regularTimeoutSeconds.value,
       medicalTimeoutSeconds: medicalTimeoutSeconds.value,
+      usedCategoryIds: [
+        ...new Set([
+          ...(base.usedCategoryIds ?? []),
+          ...(local.usedCategoryIds ?? []),
+          ...(latest.usedCategoryIds ?? []),
+          ...categories.map((category) => category.id),
+        ]),
+      ],
       categories,
     }),
   };

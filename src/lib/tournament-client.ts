@@ -36,6 +36,7 @@ export type SaveDirectorResult =
       conflict: boolean;
       event?: TournamentEvent;
       updatedAt?: string;
+      message?: string;
     };
 
 export async function saveTournamentDocument(

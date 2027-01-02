@@ -4,10 +4,13 @@ import { redirect } from "next/navigation";
 import { loadAccountVenue } from "@/lib/account-venue";
 import { loadFeatureAccess } from "@/lib/billing-server";
 import {
+  clubDatesFitAllowance,
+  isSubscriptionKind,
   localDateISO,
   TRIAL_DAYS,
   parseTournamentDates,
   tournamentDatesPriceCentavos,
+  type SubscriptionKind,
 } from "@/lib/entitlements";
 import { rememberCheckout } from "@/lib/billing-fulfill";
 import { BILLING_ERROR_MESSAGES } from "@/lib/billing-messages";
@@ -19,9 +22,14 @@ import {
   priceWithDiscount,
   type DiscountProduct,
 } from "@/lib/discounts";
-import { clubCheckoutBase, tournamentCheckoutBase } from "@/lib/checkout-copy";
+import {
+  subscriptionCheckoutBase,
+  miniUpgradeCheckoutBase,
+  tournamentCheckoutBase,
+} from "@/lib/checkout-copy";
+import { miniUpgradeCentavos } from "@/lib/mini-tournament";
 import { loadPlanCatalog } from "@/lib/platform-catalog-server";
-import { clubPriceCentavos } from "@/lib/platform-catalog";
+import { subscriptionPriceCentavos } from "@/lib/platform-catalog";
 import { siteUrl } from "@/lib/env";
 import { isPublicBooker } from "@/lib/host-access";
 import {
@@ -116,6 +124,7 @@ export async function previewDiscountAction(input: {
   product: DiscountProduct;
   dates: string;
   code: string;
+  kind?: string;
 }): Promise<
   | {
       ok: true;
@@ -133,16 +142,34 @@ export async function previewDiscountAction(input: {
   }
 
   const catalog = await loadPlanCatalog();
-  let listCentavos = clubPriceCentavos(catalog);
+  const planKind: SubscriptionKind =
+    input.kind && isSubscriptionKind(input.kind) ? input.kind : "club";
+  let listCentavos = subscriptionPriceCentavos(catalog, planKind);
   if (input.product === "day") {
     const dates = parseTournamentDates(input.dates);
-    const price = dates
-      ? tournamentDatesPriceCentavos(dates, catalog.tournamentDayPhp)
-      : null;
-    if (price == null) {
-      return { ok: false, message: BILLING_ERROR_MESSAGES.date };
+    if (input.kind === "mini_upgrade") {
+      const price = dates
+        ? miniUpgradeCentavos(
+            dates.length,
+            catalog.tournamentDayPhp,
+            catalog.tournamentMiniDayPhp,
+          )
+        : null;
+      if (price == null) {
+        return { ok: false, message: BILLING_ERROR_MESSAGES.date };
+      }
+      listCentavos = price;
+    } else {
+      const dayPhp =
+        input.kind === "mini"
+          ? catalog.tournamentMiniDayPhp
+          : catalog.tournamentDayPhp;
+      const price = dates ? tournamentDatesPriceCentavos(dates, dayPhp) : null;
+      if (price == null) {
+        return { ok: false, message: BILLING_ERROR_MESSAGES.date };
+      }
+      listCentavos = price;
     }
-    listCentavos = price;
   }
 
   const priced = await priceCheckout({
@@ -241,6 +268,24 @@ export async function startTrialAction(): Promise<void> {
   redirect("/dashboard");
 }
 
+function planKindFromForm(formData: FormData): SubscriptionKind {
+  const kind = String(formData.get("kind") ?? "club");
+  return isSubscriptionKind(kind) ? kind : "club";
+}
+
+async function refuseOpenPlayWhileClubActive(
+  host: NonNullable<Awaited<ReturnType<typeof hostFacility>>>,
+  kind: SubscriptionKind,
+): Promise<void> {
+  if (kind !== "club" && kind !== "club_year") return;
+  const access = await loadFeatureAccess(
+    host.supabase,
+    host.venue.facilityId,
+    host.venue.timezone,
+  );
+  if (access.clubPaid && access.clubPlan === "club") notice("club-active");
+}
+
 export async function startClubCheckoutAction(
   formData: FormData,
 ): Promise<void> {
@@ -248,22 +293,28 @@ export async function startClubCheckoutAction(
   if (!host) notice("checkout");
   if (!isPaymongoConfigured()) notice("unconfigured");
 
+  const kind = planKindFromForm(formData);
+  await refuseOpenPlayWhileClubActive(host, kind);
   const catalog = await loadPlanCatalog();
+  const listCentavos = subscriptionPriceCentavos(catalog, kind);
   const priced = await priceCheckout({
     product: "club",
-    listCentavos: clubPriceCentavos(catalog),
+    listCentavos,
     today: localDateISO(host.venue.timezone, new Date()),
     codeRaw: String(formData.get("discount_code") ?? ""),
-    baseDescription: clubCheckoutBase(clubPriceCentavos(catalog)),
+    baseDescription: subscriptionCheckoutBase(kind, listCentavos),
   });
   if (!priced.ok) notice(priced.notice);
 
   const url = await checkoutUrl({
     facilityId: host.venue.facilityId,
-    name: "Picklrz Club",
+    name:
+      kind === "club" || kind === "club_year"
+        ? "Picklrz Open play"
+        : "Picklrz Club",
     amount: priced.amount,
     description: priced.description,
-    metadata: { kind: "club", ...priced.extra },
+    metadata: { kind, ...priced.extra },
   });
   if (!url) notice("checkout");
   redirect(url);
@@ -293,18 +344,27 @@ export async function startTournamentPassAction(
   }
 
   const catalog = await loadPlanCatalog();
-  const amount = tournamentDatesPriceCentavos(dates, catalog.tournamentDayPhp);
+  const mini = String(formData.get("kind") ?? "") === "mini";
+  const dayPhp = mini ? catalog.tournamentMiniDayPhp : catalog.tournamentDayPhp;
+  const amount = tournamentDatesPriceCentavos(dates, dayPhp);
   if (amount == null) notice("date");
   const priced = await priceCheckout({
     product: "day",
     listCentavos: amount,
     today,
     codeRaw: String(formData.get("discount_code") ?? ""),
-    baseDescription: tournamentCheckoutBase(dates, catalog.tournamentDayPhp),
+    baseDescription: tournamentCheckoutBase(
+      dates,
+      dayPhp,
+      mini ? "mini" : "major",
+    ),
   });
   if (!priced.ok) notice(priced.notice);
-  const label =
-    dates.length === 1
+  const label = mini
+    ? dates.length === 1
+      ? "Picklrz mini day"
+      : `Picklrz mini ${dates.length} days`
+    : dates.length === 1
       ? "Picklrz tournament day"
       : `Picklrz tournament ${dates.length} days`;
 
@@ -313,7 +373,11 @@ export async function startTournamentPassAction(
     name: label,
     amount: priced.amount,
     description: priced.description,
-    metadata: { kind: "day", dates: dates.join(","), ...priced.extra },
+    metadata: {
+      kind: mini ? "mini" : "day",
+      dates: dates.join(","),
+      ...priced.extra,
+    },
   });
   if (!url) notice("checkout");
   redirect(url);
@@ -338,7 +402,7 @@ async function readProofFile(
 async function submitProof(input: {
   facilityId: string;
   userId: string;
-  kind: "club" | "day";
+  kind: SubscriptionKind | "day" | "mini" | "mini_upgrade";
   dates: string | null;
   amount: number;
   listCentavos: number | null;
@@ -383,14 +447,16 @@ export async function submitClubProofAction(formData: FormData): Promise<void> {
   if (!host) notice("checkout");
   if (!isServiceRoleConfigured()) notice("proof-save");
 
+  const kind = planKindFromForm(formData);
+  await refuseOpenPlayWhileClubActive(host, kind);
   const catalog = await loadPlanCatalog();
-  const clubCentavos = clubPriceCentavos(catalog);
+  const clubCentavos = subscriptionPriceCentavos(catalog, kind);
   const priced = await priceCheckout({
     product: "club",
     listCentavos: clubCentavos,
     today: localDateISO(host.venue.timezone, new Date()),
     codeRaw: String(formData.get("discount_code") ?? ""),
-    baseDescription: clubCheckoutBase(clubCentavos),
+    baseDescription: subscriptionCheckoutBase(kind, clubCentavos),
   });
   if (!priced.ok) notice(priced.notice);
 
@@ -401,7 +467,7 @@ export async function submitClubProofAction(formData: FormData): Promise<void> {
   const saved = await submitProof({
     facilityId: host.venue.facilityId,
     userId: host.user.id,
-    kind: "club",
+    kind,
     dates: null,
     amount: priced.amount,
     listCentavos: priced.extra.discount_code ? clubCentavos : null,
@@ -437,14 +503,20 @@ export async function submitTournamentProofAction(
   }
 
   const catalog = await loadPlanCatalog();
-  const amount = tournamentDatesPriceCentavos(dates, catalog.tournamentDayPhp);
+  const mini = String(formData.get("kind") ?? "") === "mini";
+  const dayPhp = mini ? catalog.tournamentMiniDayPhp : catalog.tournamentDayPhp;
+  const amount = tournamentDatesPriceCentavos(dates, dayPhp);
   if (amount == null) notice("date");
   const priced = await priceCheckout({
     product: "day",
     listCentavos: amount,
     today,
     codeRaw: String(formData.get("discount_code") ?? ""),
-    baseDescription: tournamentCheckoutBase(dates, catalog.tournamentDayPhp),
+    baseDescription: tournamentCheckoutBase(
+      dates,
+      dayPhp,
+      mini ? "mini" : "major",
+    ),
   });
   if (!priced.ok) notice(priced.notice);
 
@@ -455,7 +527,178 @@ export async function submitTournamentProofAction(
   const saved = await submitProof({
     facilityId: host.venue.facilityId,
     userId: host.user.id,
-    kind: "day",
+    kind: mini ? "mini" : "day",
+    dates: dates.join(","),
+    amount: priced.amount,
+    listCentavos: priced.extra.discount_code ? amount : null,
+    discountCode: priced.extra.discount_code ?? null,
+    file,
+  });
+  if (saved === "pending") notice("proof-pending");
+  if (saved !== "ok") notice("proof-save");
+  notice("proof");
+}
+
+export async function claimClubTournamentDaysAction(
+  formData: FormData,
+): Promise<void> {
+  const host = await hostFacility();
+  if (!host) notice("checkout");
+  if (!isServiceRoleConfigured()) notice("checkout");
+
+  const dates = parseTournamentDates(String(formData.get("dates") ?? ""));
+  if (!dates) notice("date");
+
+  const today = localDateISO(host.venue.timezone, new Date());
+  if (dates.some((date) => date < today)) notice("past");
+
+  const access = await loadFeatureAccess(
+    host.supabase,
+    host.venue.facilityId,
+    host.venue.timezone,
+  );
+  if (!access.schemaReady) notice("checkout");
+  if (!access.clubPaid || access.clubPlan !== "club") notice("club");
+  if (!access.clubPeriodStart || !access.clubPeriodEnd) notice("club");
+  if (dates.some((date) => access.ownedTournamentDates.includes(date))) {
+    notice("owned");
+  }
+
+  const supabase = createServiceClient();
+  const { data: claimedRows, error: claimedError } = await supabase
+    .from("tournament_passes")
+    .select("starts_on")
+    .eq("facility_id", host.venue.facilityId)
+    .eq("source", "club");
+  if (claimedError) {
+    console.error("[billing] club days load failed", claimedError.code);
+    notice("checkout");
+  }
+  const claimed = (claimedRows ?? []).map((row) => row.starts_on);
+  if (
+    !clubDatesFitAllowance({
+      dates,
+      claimed,
+      periodStart: access.clubPeriodStart,
+      periodEnd: access.clubPeriodEnd,
+      timeZone: host.venue.timezone,
+    })
+  ) {
+    notice("allowance");
+  }
+
+  const { error } = await supabase.from("tournament_passes").insert(
+    dates.map((date) => ({
+      facility_id: host.venue.facilityId,
+      kind: "day" as const,
+      starts_on: date,
+      ends_on: date,
+      source: "club",
+      tier: "major",
+      paymongo_checkout_id: null,
+    })),
+  );
+  if (error) {
+    console.error("[billing] club days claim failed", error.code);
+    notice("checkout");
+  }
+  redirect("/dashboard?billing=claimed");
+}
+
+export async function startMiniUpgradeAction(
+  formData: FormData,
+): Promise<void> {
+  const host = await hostFacility();
+  if (!host) notice("checkout");
+  if (!isPaymongoConfigured()) notice("unconfigured");
+
+  const access = await loadFeatureAccess(
+    host.supabase,
+    host.venue.facilityId,
+    host.venue.timezone,
+  );
+  if (!access.schemaReady) notice("checkout");
+  const dates = access.miniTournamentDates;
+  if (dates.length === 0) notice("date");
+
+  const catalog = await loadPlanCatalog();
+  const amount = miniUpgradeCentavos(
+    dates.length,
+    catalog.tournamentDayPhp,
+    catalog.tournamentMiniDayPhp,
+  );
+  if (amount == null) notice("checkout");
+  const today = localDateISO(host.venue.timezone, new Date());
+  const priced = await priceCheckout({
+    product: "day",
+    listCentavos: amount,
+    today,
+    codeRaw: String(formData.get("discount_code") ?? ""),
+    baseDescription: miniUpgradeCheckoutBase(
+      dates,
+      catalog.tournamentDayPhp - catalog.tournamentMiniDayPhp,
+    ),
+  });
+  if (!priced.ok) notice(priced.notice);
+
+  const url = await checkoutUrl({
+    facilityId: host.venue.facilityId,
+    name: "Picklrz mini upgrade",
+    amount: priced.amount,
+    description: priced.description,
+    metadata: {
+      kind: "mini_upgrade",
+      dates: dates.join(","),
+      ...priced.extra,
+    },
+  });
+  if (!url) notice("checkout");
+  redirect(url);
+}
+
+export async function submitMiniUpgradeProofAction(
+  formData: FormData,
+): Promise<void> {
+  const host = await hostFacility();
+  if (!host) notice("checkout");
+  if (!isServiceRoleConfigured()) notice("proof-save");
+
+  const access = await loadFeatureAccess(
+    host.supabase,
+    host.venue.facilityId,
+    host.venue.timezone,
+  );
+  if (!access.schemaReady) notice("checkout");
+  const dates = access.miniTournamentDates;
+  if (dates.length === 0) notice("date");
+
+  const catalog = await loadPlanCatalog();
+  const amount = miniUpgradeCentavos(
+    dates.length,
+    catalog.tournamentDayPhp,
+    catalog.tournamentMiniDayPhp,
+  );
+  if (amount == null) notice("checkout");
+  const priced = await priceCheckout({
+    product: "day",
+    listCentavos: amount,
+    today: localDateISO(host.venue.timezone, new Date()),
+    codeRaw: String(formData.get("discount_code") ?? ""),
+    baseDescription: miniUpgradeCheckoutBase(
+      dates,
+      catalog.tournamentDayPhp - catalog.tournamentMiniDayPhp,
+    ),
+  });
+  if (!priced.ok) notice(priced.notice);
+
+  const file = await readProofFile(formData);
+  if (file === "file") notice("proof-file");
+  if (file === "large") notice("proof-large");
+
+  const saved = await submitProof({
+    facilityId: host.venue.facilityId,
+    userId: host.user.id,
+    kind: "mini_upgrade",
     dates: dates.join(","),
     amount: priced.amount,
     listCentavos: priced.extra.discount_code ? amount : null,

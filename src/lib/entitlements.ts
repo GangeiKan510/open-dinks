@@ -1,19 +1,29 @@
 /**
- * Club plan and tournament-day rules.
+ * Plan and tournament-day rules.
  *
- * Open play and booking run on a 7-day trial, then a ₱799 club month.
- * Tournament mode is separate. The host picks the dates, and they do not have
- * to be in a row. Each day is ₱2,000. A day that was not picked stays locked. Setup opens as soon as a paid
- * day is still ahead. Building brackets waits for that day, and stays open
- * until 6:00 AM the next morning. Consecutive days share that extra time
- * after the last day only. Players are not billed.
+ * Open play and booking run on a 7-day trial, then a ₱699 open play month
+ * or a ₱6,990 open play year. The club plan is ₱4,999 a month or ₱45,000 a
+ * year, and includes open play plus 9 tournament days in each paid month.
+ * A host can also buy a mini day at ₱499, up to 6 categories, or a
+ * tournament day at ₱1,799. The host picks the dates,
+ * and they do not have to be in a row. A day that was not picked stays
+ * locked. Setup opens as soon as a paid day is still ahead. Building
+ * brackets waits for that day, and stays open until 6:00 AM the next
+ * morning. Consecutive days share that extra time after the last day only.
+ * Players are not billed.
  */
 
 export const TRIAL_DAYS = 7;
-export const CLUB_MONTHLY_PHP = 799;
-export const TOURNAMENT_DAY_PHP = 2000;
+export const OPEN_PLAY_MONTHLY_PHP = 699;
+export const OPEN_PLAY_ANNUAL_PHP = 6990;
+export const CLUB_MONTHLY_PHP = 4999;
+export const CLUB_ANNUAL_PHP = 45000;
+export const CLUB_TOURNAMENT_DAYS = 9;
+export const TOURNAMENT_DAY_PHP = 1799;
+export const MINI_TOURNAMENT_DAY_PHP = 499;
+export const MINI_CATEGORY_CAP = 6;
 /** Per day once the host picks at least this many dates in one purchase. */
-export const TOURNAMENT_VOLUME_DAY_PHP = 2000;
+export const TOURNAMENT_VOLUME_DAY_PHP = 1799;
 export const TOURNAMENT_VOLUME_MIN_DAYS = 4;
 export const TOURNAMENT_MAX_DAYS = 14;
 /** Hours after midnight that the last day of a run stays open. */
@@ -23,9 +33,16 @@ export const TOURNAMENT_WEEKEND_PHP = 4000;
 export const TOURNAMENT_WEEKEND_DAYS = 4;
 
 /** PayMongo charges PHP in centavos. */
+export const OPEN_PLAY_PRICE_CENTAVOS = OPEN_PLAY_MONTHLY_PHP * 100;
+export const OPEN_PLAY_ANNUAL_CENTAVOS = OPEN_PLAY_ANNUAL_PHP * 100;
 export const CLUB_PRICE_CENTAVOS = CLUB_MONTHLY_PHP * 100;
+export const CLUB_ANNUAL_CENTAVOS = CLUB_ANNUAL_PHP * 100;
 export const TOURNAMENT_DAY_CENTAVOS = TOURNAMENT_DAY_PHP * 100;
+export const MINI_TOURNAMENT_DAY_CENTAVOS = MINI_TOURNAMENT_DAY_PHP * 100;
 export const TOURNAMENT_WEEKEND_CENTAVOS = TOURNAMENT_WEEKEND_PHP * 100;
+
+export type ClubPlan = "open_play" | "club";
+export type SubscriptionKind = "club" | "club_year" | "events" | "events_year";
 
 export const BILLING_LOCK_CODE = "P0403";
 
@@ -33,10 +50,18 @@ export type ClubStatus = "none" | "active" | "past_due" | "canceled";
 export type PassKind = "day" | "weekend";
 export type ClubPhase = "trial" | "active" | "locked";
 
+export type PassTier = "mini" | "major";
+
 export type TournamentPassWindow = {
   startsOn: string;
   endsOn: string;
+  source?: "paid" | "club";
+  tier?: PassTier;
 };
+
+export function isMiniPass(pass: TournamentPassWindow): boolean {
+  return pass.source !== "club" && pass.tier === "mini";
+}
 
 export type FeatureAccess = {
   openPlay: boolean;
@@ -58,12 +83,21 @@ export type FeatureAccess = {
   /** True when an operator excused this email from payment. */
   comped: boolean;
   clubPeriodEnd: string | null;
+  /** Paid plan. Null when the host has never paid. */
+  clubPlan: ClubPlan | null;
+  clubPeriodStart: string | null;
+  /** Included tournament days left in the paid month that contains today. */
+  clubDaysLeft: number;
   /** First local date of the passes that cover today. */
   tournamentStartsOn: string | null;
   /** Last local date of a pass that covers now, including the morning grace. */
   tournamentThrough: string | null;
   /** True when now is after midnight and before the grace cutoff. */
   tournamentGrace: boolean;
+  /** True when every owned pass is a mini day. Club and major days lift the cap. */
+  miniTournament: boolean;
+  /** Mini dates still owned. Upgrade charges the major-minus-mini difference. */
+  miniTournamentDates: string[];
 };
 
 export type BillingSnapshot = {
@@ -72,6 +106,10 @@ export type BillingSnapshot = {
   trialEndsAt: string | null;
   clubStatus: ClubStatus;
   clubPeriodEnd: string | null;
+  clubPlan?: ClubPlan | null;
+  clubPeriodStart?: string | null;
+  /** Dates claimed from the club allowance. Paid day passes stay in `passes`. */
+  clubClaimedDates?: string[];
   passes: TournamentPassWindow[];
   /**
    * False until the host starts the trial or a payment is confirmed.
@@ -254,13 +292,154 @@ export function addUtcMonths(from: Date, months: number): Date {
 export function nextClubPeriodEnd(
   now: Date,
   currentPeriodEnd: string | null,
+  months = 1,
 ): Date {
   const current = currentPeriodEnd ? Date.parse(currentPeriodEnd) : Number.NaN;
   const base =
     Number.isFinite(current) && current > now.getTime()
       ? new Date(current)
       : now;
-  return addUtcMonths(base, 1);
+  return addUtcMonths(base, months);
+}
+
+/** Keep the paid start while the plan is active. A lapse starts a new period. */
+export function nextClubPeriodStart(
+  now: Date,
+  currentPeriodEnd: string | null,
+  currentPeriodStart: string | null,
+): Date {
+  const current = currentPeriodEnd ? Date.parse(currentPeriodEnd) : Number.NaN;
+  const started = currentPeriodStart
+    ? Date.parse(currentPeriodStart)
+    : Number.NaN;
+  if (
+    Number.isFinite(current) &&
+    current > now.getTime() &&
+    Number.isFinite(started)
+  ) {
+    return new Date(started);
+  }
+  return now;
+}
+
+export function subscriptionMonths(kind: SubscriptionKind): number {
+  return kind === "club_year" || kind === "events_year" ? 12 : 1;
+}
+
+export function subscriptionPlan(kind: SubscriptionKind): ClubPlan {
+  return kind === "events" || kind === "events_year" ? "club" : "open_play";
+}
+
+export function isSubscriptionKind(value: string): value is SubscriptionKind {
+  return (
+    value === "club" ||
+    value === "club_year" ||
+    value === "events" ||
+    value === "events_year"
+  );
+}
+
+function lastCoveredDate(timeZone: string, periodEnd: Date): string {
+  return localDateISO(timeZone, new Date(periodEnd.getTime() - 1));
+}
+
+/** Paid-month slice that contains this calendar date, or null outside the plan. */
+export function clubAllowanceSlice(input: {
+  periodStart: string;
+  periodEnd: string;
+  date: string;
+  timeZone: string;
+}): { startsOn: string; endsOn: string } | null {
+  if (!isCalendarDate(input.date)) return null;
+  const startMs = Date.parse(input.periodStart);
+  const endMs = Date.parse(input.periodEnd);
+  if (
+    !Number.isFinite(startMs) ||
+    !Number.isFinite(endMs) ||
+    endMs <= startMs
+  ) {
+    return null;
+  }
+  const start = new Date(startMs);
+  const end = new Date(endMs);
+  const lastCovered = lastCoveredDate(input.timeZone, end);
+  if (input.date > lastCovered) return null;
+
+  let sliceStart = start;
+  for (let month = 1; month <= 24; month += 1) {
+    const next = addUtcMonths(start, month);
+    const sliceEnd = next.getTime() < endMs ? next : end;
+    const startsOn = localDateISO(input.timeZone, sliceStart);
+    const endsOn = lastCoveredDate(input.timeZone, sliceEnd);
+    if (input.date >= startsOn && input.date <= endsOn) {
+      return { startsOn, endsOn };
+    }
+    if (sliceEnd.getTime() >= endMs) break;
+    sliceStart = sliceEnd;
+  }
+  return null;
+}
+
+export function clubDatesFitAllowance(input: {
+  dates: readonly string[];
+  claimed: readonly string[];
+  periodStart: string;
+  periodEnd: string;
+  timeZone: string;
+  allowance?: number;
+}): boolean {
+  const allowance = input.allowance ?? CLUB_TOURNAMENT_DAYS;
+  if (input.dates.length === 0) return false;
+  const counts = new Map<string, number>();
+  for (const date of input.claimed) {
+    const slice = clubAllowanceSlice({
+      periodStart: input.periodStart,
+      periodEnd: input.periodEnd,
+      date,
+      timeZone: input.timeZone,
+    });
+    if (!slice) continue;
+    counts.set(slice.startsOn, (counts.get(slice.startsOn) ?? 0) + 1);
+  }
+  const seen = new Set<string>();
+  for (const date of input.dates) {
+    if (!isCalendarDate(date) || seen.has(date)) return false;
+    seen.add(date);
+    const slice = clubAllowanceSlice({
+      periodStart: input.periodStart,
+      periodEnd: input.periodEnd,
+      date,
+      timeZone: input.timeZone,
+    });
+    if (!slice) return false;
+    const next = (counts.get(slice.startsOn) ?? 0) + 1;
+    if (next > allowance) return false;
+    counts.set(slice.startsOn, next);
+  }
+  return true;
+}
+
+export function clubDaysLeftInSlice(input: {
+  now: Date;
+  timeZone: string;
+  periodStart: string | null;
+  periodEnd: string | null;
+  claimed: readonly string[];
+  allowance?: number;
+}): number {
+  if (!input.periodStart || !input.periodEnd) return 0;
+  const today = localDateISO(input.timeZone, input.now);
+  const slice = clubAllowanceSlice({
+    periodStart: input.periodStart,
+    periodEnd: input.periodEnd,
+    date: today,
+    timeZone: input.timeZone,
+  });
+  if (!slice) return 0;
+  const used = input.claimed.filter(
+    (date) => date >= slice.startsOn && date <= slice.endsOn,
+  ).length;
+  return Math.max(0, (input.allowance ?? CLUB_TOURNAMENT_DAYS) - used);
 }
 
 export function trialDaysLeft(now: Date, trialEndsAt: string | null): number {
@@ -381,6 +560,28 @@ export function resolveFeatureAccess(snapshot: BillingSnapshot): FeatureAccess {
   const tournamentSetup = tournament || paidAhead.length > 0;
   const clubTrialAvailable =
     snapshot.trialEndsAt == null && snapshot.clubPeriodEnd == null;
+  const clubPlan = clubPaid ? (snapshot.clubPlan ?? "open_play") : null;
+  const clubPeriodStart = clubPaid ? (snapshot.clubPeriodStart ?? null) : null;
+  const claimed = snapshot.clubClaimedDates ?? [];
+  const clubDaysLeft =
+    clubPlan === "club"
+      ? clubDaysLeftInSlice({
+          now: snapshot.now,
+          timeZone: snapshot.timeZone,
+          periodStart: clubPeriodStart,
+          periodEnd: snapshot.clubPeriodEnd,
+          claimed,
+        })
+      : 0;
+  const ownedPasses = snapshot.passes.filter((pass) =>
+    datesInPass(pass).some((date) => date >= today),
+  );
+  const miniTournamentDates = ownedTournamentDates(
+    ownedPasses.filter(isMiniPass),
+    today,
+  );
+  const miniTournament =
+    ownedPasses.length > 0 && ownedPasses.every(isMiniPass);
 
   return {
     openPlay: clubOpen,
@@ -399,9 +600,14 @@ export function resolveFeatureAccess(snapshot: BillingSnapshot): FeatureAccess {
       !tournamentSetup,
     comped: false,
     clubPeriodEnd: clubPaid ? snapshot.clubPeriodEnd : null,
+    clubPlan,
+    clubPeriodStart,
+    clubDaysLeft,
     tournamentStartsOn,
     tournamentThrough,
     tournamentGrace,
+    miniTournament,
+    miniTournamentDates,
   };
 }
 
@@ -418,5 +624,9 @@ export function withBillingAllowlist(access: FeatureAccess): FeatureAccess {
     phase: "active",
     awaitingPlanChoice: false,
     comped: true,
+    clubPlan: "club",
+    clubDaysLeft: CLUB_TOURNAMENT_DAYS,
+    miniTournament: false,
+    miniTournamentDates: [],
   };
 }

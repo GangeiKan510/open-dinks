@@ -214,6 +214,11 @@ export interface TournamentEvent {
   regularTimeoutSeconds: number;
   /** Medical timeout length. Default 15 minutes. */
   medicalTimeoutSeconds: number;
+  /**
+   * Every category this tournament has added. A mini pass counts these,
+   * so deleting a category does not free a slot.
+   */
+  usedCategoryIds: string[];
 }
 
 export const SPONSOR_TIERS = [
@@ -2071,6 +2076,7 @@ export function createTournamentEvent(
     sponsors: [],
     regularTimeoutSeconds: DEFAULT_REGULAR_TIMEOUT_SECONDS,
     medicalTimeoutSeconds: DEFAULT_MEDICAL_TIMEOUT_SECONDS,
+    usedCategoryIds: [category.id],
   };
 }
 
@@ -2125,6 +2131,7 @@ export function tournamentEventFromState(
       DEFAULT_MEDICAL_TIMEOUT_SECONDS,
       MAX_MEDICAL_TIMEOUT_SECONDS,
     ),
+    usedCategoryIds: [category.id],
   };
 }
 
@@ -2160,6 +2167,16 @@ export function normalizeTournamentEvent(
   )
     ? event.activeCategoryId
     : categories[0].id;
+  const usedCategoryIds = [
+    ...new Set([
+      ...(Array.isArray(event.usedCategoryIds)
+        ? event.usedCategoryIds.filter(
+            (id): id is string => typeof id === "string" && id.length > 0,
+          )
+        : []),
+      ...categories.map((category) => category.id),
+    ]),
+  ];
   return assignEventCourts({
     name,
     courtCount,
@@ -2168,6 +2185,7 @@ export function normalizeTournamentEvent(
     sponsors,
     regularTimeoutSeconds,
     medicalTimeoutSeconds,
+    usedCategoryIds,
     categories: categories.map((category) => ({
       ...category,
       name,
@@ -2190,10 +2208,24 @@ export function selectCategory(
   return { ...event, activeCategoryId: categoryId };
 }
 
+export function usedCategoryCount(event: TournamentEvent): number {
+  const ids = new Set([
+    ...(event.usedCategoryIds ?? []),
+    ...event.categories.map((category) => category.id),
+  ]);
+  return ids.size;
+}
+
 export function addCategory(
   event: TournamentEvent,
   name: string,
+  options: { mini?: boolean } = {},
 ): TournamentEvent {
+  if (options.mini && usedCategoryCount(event) >= 6) {
+    throw new TournamentError(
+      "A mini tournament can use 6 categories. Upgrade to a tournament day to add another.",
+    );
+  }
   if (event.categories.length >= MAX_CATEGORIES) {
     throw new TournamentError(
       `This tournament already has ${MAX_CATEGORIES} categories.`,
@@ -2209,10 +2241,10 @@ export function addCategory(
   ) {
     throw new TournamentError("That category is already in this tournament.");
   }
-  const id = nextId(
-    "category-",
-    event.categories.map((category) => category.id),
-  );
+  const id = nextId("category-", [
+    ...event.categories.map((category) => category.id),
+    ...(event.usedCategoryIds ?? []),
+  ]);
   const created = createTournament({
     name: event.name,
     division,
@@ -2221,16 +2253,55 @@ export function addCategory(
   return {
     ...event,
     activeCategoryId: id,
+    usedCategoryIds: [...new Set([...(event.usedCategoryIds ?? []), id])],
     categories: [...event.categories, { ...created, id }],
+  };
+}
+
+export function renameCategory(
+  event: TournamentEvent,
+  categoryId: string,
+  name: string,
+  options: { mini?: boolean } = {},
+): TournamentEvent {
+  const category = event.categories.find((item) => item.id === categoryId);
+  if (!category) {
+    throw new TournamentError("That category is not in this tournament.");
+  }
+  if (options.mini && category.phase !== "setup") {
+    throw new TournamentError(
+      "This category name is locked after the draw is built.",
+    );
+  }
+  const division = clip(name.trim(), MAX_NAME);
+  if (!division) throw new TournamentError("Enter a category name.");
+  return {
+    ...event,
+    categories: event.categories.map((item) =>
+      item.id === categoryId ? { ...item, division } : item,
+    ),
   };
 }
 
 export function removeCategory(
   event: TournamentEvent,
   categoryId: string,
+  options: { mini?: boolean } = {},
 ): TournamentEvent {
   if (event.categories.length <= 1) {
     throw new TournamentError("Keep at least one category.");
+  }
+  const current = event.categories.find(
+    (category) => category.id === categoryId,
+  );
+  if (
+    options.mini &&
+    current &&
+    (current.teams.length > 0 || current.phase !== "setup")
+  ) {
+    throw new TournamentError(
+      "Remove a mini category only before it has teams or a draw.",
+    );
   }
   const categories = event.categories.filter(
     (category) => category.id !== categoryId,

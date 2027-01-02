@@ -1,14 +1,22 @@
 import { cookies } from "next/headers";
 import { catalogCentavos } from "@/lib/admin-sales";
-import { clubPriceCentavos, type PlanCatalog } from "@/lib/platform-catalog";
+import {
+  subscriptionPriceCentavos,
+  type PlanCatalog,
+} from "@/lib/platform-catalog";
 import { loadPlanCatalog } from "@/lib/platform-catalog-server";
 import { recordDiscountRedemption } from "@/lib/discount-codes";
 import { chargeCentavos } from "@/lib/discounts";
 import {
+  isSubscriptionKind,
   nextClubPeriodEnd,
+  nextClubPeriodStart,
   parseTournamentDates,
   passFromCheckoutMetadata,
+  subscriptionMonths,
+  subscriptionPlan,
   tournamentDatesPriceCentavos,
+  type SubscriptionKind,
 } from "@/lib/entitlements";
 import {
   listRecentPaidPayments,
@@ -23,7 +31,8 @@ import {
 const PG_UNIQUE_VIOLATION = "23505";
 export const CHECKOUT_COOKIE = "od_checkout";
 
-export type PaymentKind = "club" | "day" | "weekend";
+export type PaymentKind =
+  SubscriptionKind | "day" | "mini" | "mini_upgrade" | "weekend";
 
 export type ConfirmedPayment = {
   applied: boolean;
@@ -35,13 +44,20 @@ function listCentavos(
   metadata: Record<string, string>,
   catalog: PlanCatalog,
 ): number | null {
-  if (kind === "day" && metadata.dates) {
+  if ((kind === "day" || kind === "mini") && metadata.dates) {
     const dates = parseTournamentDates(metadata.dates);
-    return dates
-      ? tournamentDatesPriceCentavos(dates, catalog.tournamentDayPhp)
-      : null;
+    const dayPhp =
+      kind === "mini" ? catalog.tournamentMiniDayPhp : catalog.tournamentDayPhp;
+    return dates ? tournamentDatesPriceCentavos(dates, dayPhp) : null;
   }
-  if (kind === "club") return clubPriceCentavos(catalog);
+  if (kind === "mini_upgrade" && metadata.dates) {
+    const dates = parseTournamentDates(metadata.dates);
+    if (!dates) return null;
+    const difference = catalog.tournamentDayPhp - catalog.tournamentMiniDayPhp;
+    if (difference < 1) return null;
+    return difference * dates.length * 100;
+  }
+  if (isSubscriptionKind(kind)) return subscriptionPriceCentavos(catalog, kind);
   return catalogCentavos(kind);
 }
 
@@ -61,7 +77,16 @@ function paidAmountMatches(
 }
 
 function isPaymentKind(value: string | undefined): value is PaymentKind {
-  return value === "club" || value === "day" || value === "weekend";
+  return (
+    value === "club" ||
+    value === "club_year" ||
+    value === "events" ||
+    value === "events_year" ||
+    value === "day" ||
+    value === "mini" ||
+    value === "mini_upgrade" ||
+    value === "weekend"
+  );
 }
 
 /** Closes the first-run gate. A tournament pass does not use the club trial. */
@@ -157,10 +182,12 @@ export async function fulfillPaidCheckout(checkout: {
   }
 
   try {
-    if (kind === "club") {
+    if (isSubscriptionKind(kind)) {
       const { data: billing, error: loadError } = await supabase
         .from("facility_billing")
-        .select("trial_ends_at, club_period_end, choice_made_at")
+        .select(
+          "trial_ends_at, club_period_end, club_period_start, club_plan, choice_made_at",
+        )
         .eq("facility_id", facilityId)
         .maybeSingle();
       if (loadError) {
@@ -168,15 +195,34 @@ export async function fulfillPaidCheckout(checkout: {
         throw new Error("club load failed");
       }
       const now = new Date();
+      const nextPlan = subscriptionPlan(kind);
+      const currentEnd = billing?.club_period_end ?? null;
+      const stillPaid =
+        currentEnd != null && Date.parse(currentEnd) > now.getTime();
+      if (
+        nextPlan === "open_play" &&
+        stillPaid &&
+        billing?.club_plan === "club"
+      ) {
+        throw new Error("open play blocked while club is active");
+      }
       const periodEnd = nextClubPeriodEnd(
         now,
-        billing?.club_period_end ?? null,
+        currentEnd,
+        subscriptionMonths(kind),
+      );
+      const periodStart = nextClubPeriodStart(
+        now,
+        currentEnd,
+        billing?.club_period_start ?? null,
       );
       const { error } = await supabase.from("facility_billing").upsert({
         facility_id: facilityId,
         trial_ends_at: billing?.trial_ends_at ?? null,
         choice_made_at: billing?.choice_made_at ?? now.toISOString(),
         club_status: "active",
+        club_plan: nextPlan,
+        club_period_start: periodStart.toISOString(),
         club_period_end: periodEnd.toISOString(),
         updated_at: now.toISOString(),
       });
@@ -187,6 +233,25 @@ export async function fulfillPaidCheckout(checkout: {
       return finish(kind);
     }
 
+    if (kind === "mini_upgrade") {
+      if (!pickedDates) {
+        console.error("[billing] upgrade dates rejected");
+        return null;
+      }
+      const { error } = await supabase
+        .from("tournament_passes")
+        .update({ tier: "major" })
+        .eq("facility_id", facilityId)
+        .eq("tier", "mini")
+        .in("starts_on", pickedDates);
+      if (error) {
+        console.error("[billing] mini upgrade failed", error.code);
+        throw new Error("mini upgrade failed");
+      }
+      await markPlanChosen(supabase, facilityId);
+      return finish(kind);
+    }
+
     const pass = pickedDates
       ? null
       : passFromCheckoutMetadata(checkout.metadata);
@@ -194,12 +259,14 @@ export async function fulfillPaidCheckout(checkout: {
       console.error("[billing] pass metadata rejected");
       return null;
     }
+    const tier = kind === "mini" ? "mini" : "major";
     const rows: {
       facility_id: string;
       kind: "day" | "weekend";
       starts_on: string;
       ends_on: string;
       paymongo_checkout_id: string | null;
+      tier: "mini" | "major";
     }[] = pickedDates
       ? pickedDates.map((date, index) => ({
           facility_id: facilityId,
@@ -207,6 +274,7 @@ export async function fulfillPaidCheckout(checkout: {
           starts_on: date,
           ends_on: date,
           paymongo_checkout_id: index === 0 ? checkout.id : null,
+          tier,
         }))
       : [
           {
@@ -215,6 +283,7 @@ export async function fulfillPaidCheckout(checkout: {
             starts_on: pass!.startsOn,
             ends_on: pass!.endsOn,
             paymongo_checkout_id: checkout.id,
+            tier: "major",
           },
         ];
     const { error } = await supabase.from("tournament_passes").insert(rows);

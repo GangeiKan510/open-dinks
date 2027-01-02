@@ -256,10 +256,10 @@ export function discountOfferLabel(offer: DiscountOffer): string {
       : `${formatCheckoutPesos(offer.amountOffCentavos ?? 0)} off`;
   const where =
     offer.appliesTo === "club"
-      ? "Club month"
+      ? "Open play and club plans"
       : offer.appliesTo === "day"
         ? "Tournament days"
-        : "Club and tournament days";
+        : "Plans and tournament days";
   const uses =
     offer.maxRedemptions == null
       ? `${offer.redemptionCount} used`

@@ -11,6 +11,11 @@ export const BILLING_ERROR_MESSAGES = {
   date: "Choose the first day of the tournament.",
   past: "Tournament days start today or later.",
   owned: "Those days are already paid. Pick dates you have not bought.",
+  allowance:
+    "Those dates go past the 9 tournament days in this paid month. Buy extra days, or pick fewer dates.",
+  clubActive:
+    "The club plan is still active. Open play can start after that plan ends.",
+  claimed: "Those tournament days are open on the club plan.",
   code: DISCOUNT_CODE_MESSAGE,
   openPlay: "Open play is paused until the club plan is active.",
   booking: "This club isn't taking bookings right now.",
@@ -34,6 +39,9 @@ export type BillingNoticeCode =
   | "date"
   | "past"
   | "owned"
+  | "allowance"
+  | "club-active"
+  | "claimed"
   | "code"
   | "success"
   | "cancel"
@@ -68,7 +76,14 @@ export function planChoiceDialogStartsOpen(input: {
 
 /** PayMongo's return URL should not reopen the plans dialog. */
 export function billingNoticeOpensPlans(code: string | undefined): boolean {
-  if (code === "success" || code === "cancel" || code === "proof") return false;
+  if (
+    code === "success" ||
+    code === "cancel" ||
+    code === "proof" ||
+    code === "claimed"
+  ) {
+    return false;
+  }
   return billingNoticeMessage(code) !== null;
 }
 
@@ -93,41 +108,81 @@ export function openPlayPausedCopy(input: {
     return {
       title: "Open play opens with the club plan",
       detail:
-        "An admin will open the club month after checking the receipt. Open play stays closed until then." +
+        "An admin will open the plan after checking the receipt. Open play stays closed until then." +
         ending,
     };
   }
   const start = input.trialAvailable
-    ? "Start the free trial or pay for a club month to run open play."
-    : "Pay for a club month to run open play.";
+    ? "Start the free trial or pay for open play to run the queue."
+    : "Pay for open play to run the queue.";
   return {
     title: "Open play is paused",
     detail: start + ending,
   };
 }
 
-export function receiptSentCopy(kind: "club" | "day"): string {
+export function receiptSentCopy(
+  kind:
+    | "club"
+    | "club_year"
+    | "events"
+    | "events_year"
+    | "day"
+    | "mini"
+    | "mini_upgrade",
+): string {
   const opens =
-    kind === "club" ? "open the club month" : "open those tournament days";
+    kind === "day" || kind === "mini"
+      ? "open those tournament days"
+      : kind === "mini_upgrade"
+        ? "upgrade those mini days"
+        : kind === "events" || kind === "events_year"
+          ? "open the club plan"
+          : "open open play";
   return `You have successfully sent your payment. An admin will check the receipt and ${opens}.`;
 }
 
 export function paymentReceivedCopy(input: {
   applied: boolean;
-  kinds: Array<"club" | "day" | "weekend">;
+  kinds: Array<
+    | "club"
+    | "club_year"
+    | "events"
+    | "events_year"
+    | "day"
+    | "mini"
+    | "mini_upgrade"
+    | "weekend"
+  >;
 }): string {
   if (!input.applied) {
     return "PayMongo is still confirming this payment. The upgrade reminder stays until that confirmation arrives.";
   }
-  const club = input.kinds.includes("club");
-  const pass = input.kinds.includes("day") || input.kinds.includes("weekend");
+  const club = input.kinds.some(
+    (kind) =>
+      kind === "club" ||
+      kind === "club_year" ||
+      kind === "events" ||
+      kind === "events_year",
+  );
+  const events =
+    input.kinds.includes("events") || input.kinds.includes("events_year");
+  const pass =
+    input.kinds.includes("day") ||
+    input.kinds.includes("mini") ||
+    input.kinds.includes("mini_upgrade") ||
+    input.kinds.includes("weekend");
+  if (events && pass) {
+    return "Your club plan is active. Tournament mode is open, and brackets can be built on the days you bought.";
+  }
   if (club && pass) {
-    return "Your club month is active. Tournament mode is open, and brackets can be built on the days you bought.";
+    return "Open play is active. Tournament mode is open, and brackets can be built on the days you bought.";
   }
   if (pass) {
     return "Tournament mode is open. Brackets can be built on the days you bought.";
   }
-  return "Your club month is active.";
+  if (events) return "Your club plan is active.";
+  return "Open play is active.";
 }
 
 export function billingNoticeMessage(code: string | undefined): string | null {
@@ -146,6 +201,12 @@ export function billingNoticeMessage(code: string | undefined): string | null {
       return BILLING_ERROR_MESSAGES.past;
     case "owned":
       return BILLING_ERROR_MESSAGES.owned;
+    case "allowance":
+      return BILLING_ERROR_MESSAGES.allowance;
+    case "club-active":
+      return BILLING_ERROR_MESSAGES.clubActive;
+    case "claimed":
+      return BILLING_ERROR_MESSAGES.claimed;
     case "code":
       return BILLING_ERROR_MESSAGES.code;
     case "success":
