@@ -63,7 +63,9 @@ function planLabel(
       ? "Trial · 1 day"
       : `Trial · ${access.trialDaysLeft} days`;
   }
-  if (access.phase === "active") return "Club month";
+  if (access.phase === "active") {
+    return access.clubPlan === "club" ? "Club plan" : "Open play";
+  }
   return "Paused";
 }
 

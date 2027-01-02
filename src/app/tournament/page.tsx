@@ -43,6 +43,7 @@ export default async function TournamentPage() {
       initialUpdatedAt={tournament.updatedAt}
       bracketsOpen={tournament.bracketsOpen}
       bracketDates={tournament.bracketDates}
+      miniTournament={tournament.miniTournament}
     />
   );
 }

@@ -21,7 +21,7 @@ export default async function AdminSalesPage() {
       <>
         <PanelHeading
           title="Sales"
-          body="Club months and tournament days, after a payment is confirmed."
+          body="Open play, club plans, and tournament days, after a payment is confirmed."
         />
         <PanelNote>{sales.message}</PanelNote>
       </>
@@ -33,7 +33,7 @@ export default async function AdminSalesPage() {
     <>
       <PanelHeading
         title="Sales"
-        body="Club months and tournament days, after a payment is confirmed. Players are not charged."
+        body="Open play, club plans, and tournament days, after a payment is confirmed. Players are not charged."
       />
       <dl className="grid gap-3 sm:grid-cols-3">
         <AdminStat
@@ -48,13 +48,29 @@ export default async function AdminSalesPage() {
           label="Payments"
           value={String(
             summary.byKind.club.count +
+              summary.byKind.club_year.count +
+              summary.byKind.events.count +
+              summary.byKind.events_year.count +
               summary.byKind.day.count +
+              summary.byKind.mini.count +
+              summary.byKind.mini_upgrade.count +
               summary.byKind.weekend.count,
           )}
         />
       </dl>
       <ul className="grid gap-3 sm:grid-cols-3">
-        {(["club", "day", "weekend"] as const).map((kind) => (
+        {(
+          [
+            "club",
+            "club_year",
+            "events",
+            "events_year",
+            "day",
+            "mini",
+            "mini_upgrade",
+            "weekend",
+          ] as const
+        ).map((kind) => (
           <li
             key={kind}
             className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"

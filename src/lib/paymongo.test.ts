@@ -189,6 +189,28 @@ describe("paid payments", () => {
       ),
     ).toBe("day");
     expect(paymentPlanForFacility(payment!, "other-club")).toBeNull();
+    expect(
+      paymentPlanForFacility(
+        {
+          id: "pay_4",
+          amount: 499900,
+          metadata: { facility_id: "fac_1", kind: "events" },
+          reference: "",
+        },
+        "fac_1",
+      ),
+    ).toBe("events");
+    expect(
+      paymentPlanForFacility(
+        {
+          id: "pay_5",
+          amount: 699000,
+          metadata: {},
+          reference: "club_year-fac_1",
+        },
+        "fac_1",
+      ),
+    ).toBe("club_year");
   });
 });
 

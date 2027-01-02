@@ -103,7 +103,7 @@ import { bracketBuildNotice } from "@/lib/entitlements";
 import { PRODUCT_NAME } from "@/lib/facility";
 import { deleteSponsorLogo, uploadSponsorLogo } from "@/lib/sponsor-logo";
 import { followDirectorSave } from "@/lib/director-save-queue";
-import { saveDirectorMerge } from "@/lib/tournament-client";
+import { saveDirectorTournamentAction } from "@/app/actions/tournament";
 import { isNewerTimestamp } from "@/lib/umpire-patches";
 import {
   LEGACY_TOURNAMENT_STORAGE_KEY,
@@ -133,6 +133,7 @@ export function TournamentDirector({
   initialUpdatedAt,
   bracketsOpen,
   bracketDates,
+  miniTournament = false,
 }: {
   tournamentId: string;
   publicToken: string;
@@ -141,6 +142,7 @@ export function TournamentDirector({
   initialUpdatedAt: string;
   bracketsOpen: boolean;
   bracketDates: string;
+  miniTournament?: boolean;
 }) {
   const [event, setEvent] = useState(initialEvent);
   const eventRef = useRef(initialEvent);
@@ -223,7 +225,11 @@ export function TournamentDirector({
         const base = pendingBaseRef.current ?? savedRef.current;
         pendingEventRef.current = null;
         pendingBaseRef.current = null;
-        const result = await saveDirectorMerge(tournamentId, base, next);
+        const result = await saveDirectorTournamentAction(
+          tournamentId,
+          base,
+          next,
+        );
         if (!result.ok) {
           pendingEventRef.current = null;
           pendingBaseRef.current = null;
@@ -231,7 +237,8 @@ export function TournamentDirector({
             updatedAtRef.current = "";
             adopt(result.event, result.updatedAt);
             setError(
-              "Scores changed on another court. Reloaded the latest tournament.",
+              result.message ??
+                "Scores changed on another court. Reloaded the latest tournament.",
             );
           } else {
             setError(
@@ -546,7 +553,9 @@ export function TournamentDirector({
           }}
           onAddCategory={(name) => {
             try {
-              const next = addCategory(eventRef.current, name);
+              const next = addCategory(eventRef.current, name, {
+                mini: miniTournament,
+              });
               setSelectedCategoryId(next.activeCategoryId);
               commit(next);
               setError(null);
@@ -565,6 +574,7 @@ export function TournamentDirector({
               const next = removeCategory(
                 eventRef.current,
                 latestDeskCategory().id,
+                { mini: miniTournament },
               );
               setSelectedCategoryId(
                 resolveDeskCategoryId(
@@ -586,6 +596,7 @@ export function TournamentDirector({
             }
           }}
           onClearError={() => setError(null)}
+          miniTournament={miniTournament}
           onAddClub={(name) => runEvent(() => addClub(eventRef.current, name))}
           onRemoveClub={(name) =>
             runEvent(() => removeClub(eventRef.current, name))
@@ -673,6 +684,7 @@ function TournamentPanels({
   onAddCategory,
   onRemoveCategory,
   onClearError,
+  miniTournament = false,
   onAddClub,
   onRemoveClub,
   onTimeoutSettings,
@@ -696,6 +708,7 @@ function TournamentPanels({
   onAddCategory: (name: string) => boolean;
   onRemoveCategory: () => boolean;
   onClearError: () => void;
+  miniTournament?: boolean;
   onAddClub: (name: string) => boolean;
   onRemoveClub: (name: string) => boolean;
   onTimeoutSettings: (settings: {
@@ -760,6 +773,7 @@ function TournamentPanels({
         onAdd={onAddCategory}
         onRemove={onRemoveCategory}
         onClearError={onClearError}
+        miniTournament={miniTournament}
       />
 
       {champion ? (
@@ -780,6 +794,7 @@ function TournamentPanels({
           error={error}
           run={run}
           onClearError={onClearError}
+          miniTournament={miniTournament}
           onAddClub={onAddClub}
           onRemoveClub={onRemoveClub}
           regularTimeoutSeconds={event.regularTimeoutSeconds}
@@ -904,6 +919,7 @@ function TournamentPanels({
                 regularTimeoutSeconds={event.regularTimeoutSeconds}
                 medicalTimeoutSeconds={event.medicalTimeoutSeconds}
                 onTimeoutSettings={onTimeoutSettings}
+                miniTournament={miniTournament}
               />
             </TabsContent>
           </Tabs>
@@ -1378,6 +1394,7 @@ function CategoryBar({
   onAdd,
   onRemove,
   onClearError,
+  miniTournament = false,
 }: {
   event: TournamentEvent;
   selectedCategoryId: string;
@@ -1386,6 +1403,7 @@ function CategoryBar({
   onAdd: (name: string) => boolean;
   onRemove: () => boolean;
   onClearError: () => void;
+  miniTournament?: boolean;
 }) {
   const [name, setName] = useState("");
   const [addOpen, setAddOpen] = useState(false);
@@ -1453,7 +1471,9 @@ function CategoryBar({
           </div>
         </div>
         <p className="text-sm text-[var(--muted)]">
-          They play at the same time and share the courts.
+          {miniTournament
+            ? "Mini day: 6 categories. Deleting one does not free a slot."
+            : "They play at the same time and share the courts."}
         </p>
       </div>
       <div
@@ -1661,7 +1681,9 @@ function CategorySettingsPanel({
   regularTimeoutSeconds,
   medicalTimeoutSeconds,
   onTimeoutSettings,
+  miniTournament = false,
 }: {
+  miniTournament?: boolean;
   state: TournamentState;
   run: (action: (category: TournamentState) => TournamentState) => boolean;
   regularTimeoutSeconds: number;
@@ -1703,10 +1725,14 @@ function CategorySettingsPanel({
           <Input
             id="live-division-name"
             value={state.division}
+            disabled={miniTournament && state.phase !== "setup"}
             onChange={(event) =>
               run((category) =>
                 updateTournamentDetails(category, {
-                  division: event.target.value,
+                  division:
+                    miniTournament && category.phase !== "setup"
+                      ? category.division
+                      : event.target.value,
                 }),
               )
             }
@@ -2251,6 +2277,7 @@ function TeamListForm({
 function SetupForm({
   state,
   bracketsOpen,
+  miniTournament = false,
   bracketNotice,
   clubs,
   error,
@@ -2264,6 +2291,7 @@ function SetupForm({
 }: {
   state: TournamentState;
   bracketsOpen: boolean;
+  miniTournament?: boolean;
   bracketNotice: string;
   clubs: string[];
   error: string | null;
@@ -2340,10 +2368,14 @@ function SetupForm({
           <Input
             id="division-name"
             value={state.division}
+            disabled={miniTournament && state.phase !== "setup"}
             onChange={(event) =>
               run((category) =>
                 updateTournamentDetails(category, {
-                  division: event.target.value,
+                  division:
+                    miniTournament && category.phase !== "setup"
+                      ? category.division
+                      : event.target.value,
                 }),
               )
             }

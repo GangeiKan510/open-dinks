@@ -14,11 +14,23 @@ import {
 
 export function PlanCatalogForm({ catalog }: { catalog: PlanCatalog }) {
   const [pending, startTransition] = useTransition();
+  const [openPlayMonthlyPhp, setOpenPlayMonthlyPhp] = useState(
+    String(catalog.openPlayMonthlyPhp),
+  );
+  const [openPlayAnnualPhp, setOpenPlayAnnualPhp] = useState(
+    String(catalog.openPlayAnnualPhp),
+  );
   const [clubMonthlyPhp, setClubMonthlyPhp] = useState(
     String(catalog.clubMonthlyPhp),
   );
+  const [clubAnnualPhp, setClubAnnualPhp] = useState(
+    String(catalog.clubAnnualPhp),
+  );
   const [tournamentDayPhp, setTournamentDayPhp] = useState(
     String(catalog.tournamentDayPhp),
+  );
+  const [tournamentMiniDayPhp, setTournamentMiniDayPhp] = useState(
+    String(catalog.tournamentMiniDayPhp),
   );
   const [openPlay, setOpenPlay] = useState(catalog.openPlay);
   const [booking, setBooking] = useState(catalog.booking);
@@ -44,32 +56,48 @@ export function PlanCatalogForm({ catalog }: { catalog: PlanCatalog }) {
           sent keeps the price it was quoted at.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="club-monthly-php">Club month</Label>
-            <Input
-              id="club-monthly-php"
-              name="clubMonthlyPhp"
-              inputMode="numeric"
-              min={PLAN_PRICE_MIN_PHP}
-              max={PLAN_PRICE_MAX_PHP}
-              required
-              value={clubMonthlyPhp}
-              onChange={(event) => setClubMonthlyPhp(event.target.value)}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="tournament-day-php">Tournament day</Label>
-            <Input
-              id="tournament-day-php"
-              name="tournamentDayPhp"
-              inputMode="numeric"
-              min={PLAN_PRICE_MIN_PHP}
-              max={PLAN_PRICE_MAX_PHP}
-              required
-              value={tournamentDayPhp}
-              onChange={(event) => setTournamentDayPhp(event.target.value)}
-            />
-          </div>
+          <PriceField
+            id="open-play-monthly-php"
+            name="openPlayMonthlyPhp"
+            label="Open play month"
+            value={openPlayMonthlyPhp}
+            onChange={setOpenPlayMonthlyPhp}
+          />
+          <PriceField
+            id="open-play-annual-php"
+            name="openPlayAnnualPhp"
+            label="Open play year"
+            value={openPlayAnnualPhp}
+            onChange={setOpenPlayAnnualPhp}
+          />
+          <PriceField
+            id="club-monthly-php"
+            name="clubMonthlyPhp"
+            label="Club month"
+            value={clubMonthlyPhp}
+            onChange={setClubMonthlyPhp}
+          />
+          <PriceField
+            id="club-annual-php"
+            name="clubAnnualPhp"
+            label="Club year"
+            value={clubAnnualPhp}
+            onChange={setClubAnnualPhp}
+          />
+          <PriceField
+            id="tournament-day-php"
+            name="tournamentDayPhp"
+            label="Tournament day"
+            value={tournamentDayPhp}
+            onChange={setTournamentDayPhp}
+          />
+          <PriceField
+            id="tournament-mini-day-php"
+            name="tournamentMiniDayPhp"
+            label="Mini day"
+            value={tournamentMiniDayPhp}
+            onChange={setTournamentMiniDayPhp}
+          />
         </div>
       </fieldset>
 
@@ -103,6 +131,36 @@ export function PlanCatalogForm({ catalog }: { catalog: PlanCatalog }) {
         Save plan settings
       </Button>
     </form>
+  );
+}
+
+function PriceField({
+  id,
+  name,
+  label,
+  value,
+  onChange,
+}: {
+  id: string;
+  name: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        name={name}
+        inputMode="numeric"
+        min={PLAN_PRICE_MIN_PHP}
+        max={PLAN_PRICE_MAX_PHP}
+        required
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
   );
 }
 

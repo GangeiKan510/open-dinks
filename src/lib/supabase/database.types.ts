@@ -107,6 +107,8 @@ export type Database = {
           choice_made_at: string | null;
           club_status: "none" | "active" | "past_due" | "canceled";
           club_period_end: string | null;
+          club_period_start: string | null;
+          club_plan: "open_play" | "club" | null;
           updated_at: string;
         };
         Insert: {
@@ -115,6 +117,8 @@ export type Database = {
           choice_made_at?: string | null;
           club_status?: "none" | "active" | "past_due" | "canceled";
           club_period_end?: string | null;
+          club_period_start?: string | null;
+          club_plan?: "open_play" | "club" | null;
           updated_at?: string;
         };
         Update: {
@@ -123,6 +127,8 @@ export type Database = {
           choice_made_at?: string | null;
           club_status?: "none" | "active" | "past_due" | "canceled";
           club_period_end?: string | null;
+          club_period_start?: string | null;
+          club_plan?: "open_play" | "club" | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -135,6 +141,8 @@ export type Database = {
           starts_on: string;
           ends_on: string;
           paymongo_checkout_id: string | null;
+          source: "paid" | "club";
+          tier: "mini" | "major";
           created_at: string;
         };
         Insert: {
@@ -144,6 +152,8 @@ export type Database = {
           starts_on: string;
           ends_on: string;
           paymongo_checkout_id?: string | null;
+          source?: "paid" | "club";
+          tier?: "mini" | "major";
           created_at?: string;
         };
         Update: {
@@ -153,6 +163,8 @@ export type Database = {
           starts_on?: string;
           ends_on?: string;
           paymongo_checkout_id?: string | null;
+          source?: "paid" | "club";
+          tier?: "mini" | "major";
           created_at?: string;
         };
         Relationships: [];
@@ -161,21 +173,45 @@ export type Database = {
         Row: {
           checkout_id: string;
           facility_id: string;
-          kind: "club" | "day" | "weekend";
+          kind:
+            | "club"
+            | "club_year"
+            | "events"
+            | "events_year"
+            | "day"
+            | "mini"
+            | "mini_upgrade"
+            | "weekend";
           amount_centavos: number | null;
           created_at: string;
         };
         Insert: {
           checkout_id: string;
           facility_id: string;
-          kind: "club" | "day" | "weekend";
+          kind:
+            | "club"
+            | "club_year"
+            | "events"
+            | "events_year"
+            | "day"
+            | "mini"
+            | "mini_upgrade"
+            | "weekend";
           amount_centavos?: number | null;
           created_at?: string;
         };
         Update: {
           checkout_id?: string;
           facility_id?: string;
-          kind?: "club" | "day" | "weekend";
+          kind?:
+            | "club"
+            | "club_year"
+            | "events"
+            | "events_year"
+            | "day"
+            | "mini"
+            | "mini_upgrade"
+            | "weekend";
           amount_centavos?: number | null;
           created_at?: string;
         };
@@ -186,7 +222,14 @@ export type Database = {
           id: string;
           facility_id: string;
           submitted_by: string;
-          kind: "club" | "day";
+          kind:
+            | "club"
+            | "club_year"
+            | "events"
+            | "events_year"
+            | "day"
+            | "mini"
+            | "mini_upgrade";
           amount_centavos: number;
           list_centavos: number | null;
           discount_code: string | null;
@@ -202,7 +245,14 @@ export type Database = {
           id?: string;
           facility_id: string;
           submitted_by: string;
-          kind: "club" | "day";
+          kind:
+            | "club"
+            | "club_year"
+            | "events"
+            | "events_year"
+            | "day"
+            | "mini"
+            | "mini_upgrade";
           amount_centavos: number;
           list_centavos?: number | null;
           discount_code?: string | null;
@@ -218,7 +268,14 @@ export type Database = {
           id?: string;
           facility_id?: string;
           submitted_by?: string;
-          kind?: "club" | "day";
+          kind?:
+            | "club"
+            | "club_year"
+            | "events"
+            | "events_year"
+            | "day"
+            | "mini"
+            | "mini_upgrade";
           amount_centavos?: number;
           list_centavos?: number | null;
           discount_code?: string | null;
@@ -310,8 +367,12 @@ export type Database = {
       platform_settings: {
         Row: {
           id: boolean;
+          open_play_monthly_php: number;
+          open_play_annual_php: number;
           club_monthly_php: number;
+          club_annual_php: number;
           tournament_day_php: number;
+          tournament_mini_day_php: number;
           show_open_play: boolean;
           show_booking: boolean;
           show_tournament: boolean;
@@ -319,8 +380,12 @@ export type Database = {
         };
         Insert: {
           id?: boolean;
+          open_play_monthly_php?: number;
+          open_play_annual_php?: number;
           club_monthly_php?: number;
+          club_annual_php?: number;
           tournament_day_php?: number;
+          tournament_mini_day_php?: number;
           show_open_play?: boolean;
           show_booking?: boolean;
           show_tournament?: boolean;
@@ -328,8 +393,12 @@ export type Database = {
         };
         Update: {
           id?: boolean;
+          open_play_monthly_php?: number;
+          open_play_annual_php?: number;
           club_monthly_php?: number;
+          club_annual_php?: number;
           tournament_day_php?: number;
+          tournament_mini_day_php?: number;
           show_open_play?: boolean;
           show_booking?: boolean;
           show_tournament?: boolean;
@@ -957,8 +1026,12 @@ export type Database = {
       platform_catalog: {
         Args: Record<string, never>;
         Returns: {
+          open_play_monthly_php: number;
+          open_play_annual_php: number;
           club_monthly_php: number;
+          club_annual_php: number;
           tournament_day_php: number;
+          tournament_mini_day_php: number;
           show_open_play: boolean;
           show_booking: boolean;
           show_tournament: boolean;
