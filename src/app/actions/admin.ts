@@ -279,7 +279,15 @@ export async function approveManualPaymentAction(
   const loaded = await pendingProof(String(formData.get("id") ?? ""));
   if (!loaded) redirect("/admin/payments?review=failed");
   const { gate, service, proof } = loaded;
-  if (proof.kind !== "club" && proof.kind !== "day") {
+  if (
+    proof.kind !== "club" &&
+    proof.kind !== "club_year" &&
+    proof.kind !== "events" &&
+    proof.kind !== "events_year" &&
+    proof.kind !== "day" &&
+    proof.kind !== "mini" &&
+    proof.kind !== "mini_upgrade"
+  ) {
     redirect("/admin/payments?review=failed");
   }
 
@@ -381,9 +389,26 @@ export async function savePlanCatalogAction(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const gate = await requireOperator();
   if (!gate.ok) return { ok: false, error: ADMIN_ERROR_MESSAGES.forbidden };
+  const openPlayMonthlyPhp = parsePlanPricePhp(
+    formData.get("openPlayMonthlyPhp"),
+  );
+  const openPlayAnnualPhp = parsePlanPricePhp(
+    formData.get("openPlayAnnualPhp"),
+  );
   const clubMonthlyPhp = parsePlanPricePhp(formData.get("clubMonthlyPhp"));
+  const clubAnnualPhp = parsePlanPricePhp(formData.get("clubAnnualPhp"));
   const tournamentDayPhp = parsePlanPricePhp(formData.get("tournamentDayPhp"));
-  if (clubMonthlyPhp == null || tournamentDayPhp == null) {
+  const tournamentMiniDayPhp = parsePlanPricePhp(
+    formData.get("tournamentMiniDayPhp"),
+  );
+  if (
+    openPlayMonthlyPhp == null ||
+    openPlayAnnualPhp == null ||
+    clubMonthlyPhp == null ||
+    clubAnnualPhp == null ||
+    tournamentDayPhp == null ||
+    tournamentMiniDayPhp == null
+  ) {
     return { ok: false, error: CATALOG_ERROR_MESSAGES.price };
   }
   if (!isServiceRoleConfigured()) {
@@ -393,8 +418,12 @@ export async function savePlanCatalogAction(
   const { error } = await service.from("platform_settings").upsert(
     {
       id: true,
+      open_play_monthly_php: openPlayMonthlyPhp,
+      open_play_annual_php: openPlayAnnualPhp,
       club_monthly_php: clubMonthlyPhp,
+      club_annual_php: clubAnnualPhp,
       tournament_day_php: tournamentDayPhp,
+      tournament_mini_day_php: tournamentMiniDayPhp,
       show_open_play: formData.get("showOpenPlay") === "1",
       show_booking: formData.get("showBooking") === "1",
       show_tournament: formData.get("showTournament") === "1",

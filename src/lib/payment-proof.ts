@@ -63,16 +63,37 @@ export function gcashPayee(): { number: string; name: string } | null {
   return { number, name };
 }
 
+export type ProofKind =
+  | "club"
+  | "club_year"
+  | "events"
+  | "events_year"
+  | "day"
+  | "mini"
+  | "mini_upgrade";
+
 export type HostProof = {
-  kind: "club" | "day";
+  kind: ProofKind;
   dates: string | null;
   status: "pending" | "rejected";
   reviewNote: string | null;
 };
 
+export function isProofKind(value: string): value is ProofKind {
+  return (
+    value === "club" ||
+    value === "club_year" ||
+    value === "events" ||
+    value === "events_year" ||
+    value === "day" ||
+    value === "mini" ||
+    value === "mini_upgrade"
+  );
+}
+
 export function proofWaiting(
   proofs: HostProof[],
-  kind: "club" | "day",
+  kind: ProofKind,
   dates: string | null,
 ): HostProof | null {
   return (
@@ -80,7 +101,8 @@ export function proofWaiting(
       (proof) =>
         proof.status === "pending" &&
         proof.kind === kind &&
-        (kind === "club" || proof.dates === dates),
+        ((kind !== "day" && kind !== "mini" && kind !== "mini_upgrade") ||
+          proof.dates === dates),
     ) ?? null
   );
 }
@@ -94,9 +116,17 @@ export function pendingReceiptStamp(ids: string[]): string {
 
 export function proofRejection(
   proofs: HostProof[],
-  kind: "club" | "day",
+  kind: ProofKind,
 ): string | null {
-  if (proofWaiting(proofs, kind, kind === "club" ? null : "")) return null;
+  if (
+    proofWaiting(
+      proofs,
+      kind,
+      kind === "day" || kind === "mini" || kind === "mini_upgrade" ? "" : null,
+    )
+  ) {
+    return null;
+  }
   const rejected = proofs.find(
     (proof) => proof.status === "rejected" && proof.kind === kind,
   );

@@ -28,11 +28,14 @@ import {
   X,
 } from "lucide-react";
 import {
+  claimClubTournamentDaysAction,
   previewDiscountAction,
   startClubCheckoutAction,
+  startMiniUpgradeAction,
   startTournamentPassAction,
   startTrialAction,
   submitClubProofAction,
+  submitMiniUpgradeProofAction,
   submitTournamentProofAction,
 } from "@/app/actions/billing";
 import { Button } from "@/components/ui/button";
@@ -59,9 +62,13 @@ import {
   TOURNAMENT_MAX_DAYS,
   TRIAL_DAYS,
   tournamentDatesPriceCentavos,
-  type FeatureAccess,
 } from "@/lib/entitlements";
-import type { PlanCatalog } from "@/lib/platform-catalog";
+import { miniUpgradeCentavos } from "@/lib/mini-tournament";
+import { type FeatureAccess, type SubscriptionKind } from "@/lib/entitlements";
+import {
+  subscriptionPriceCentavos,
+  type PlanCatalog,
+} from "@/lib/platform-catalog";
 import { cn } from "@/lib/utils";
 import { collectsManualPayments } from "@/lib/payments-mode";
 import {
@@ -115,12 +122,14 @@ function PendingSubmit({
   disabled,
   className,
   variant,
+  formAction,
 }: {
   busyId: string;
   children: ReactNode;
   disabled?: boolean;
   className?: string;
   variant?: "default" | "outline";
+  formAction?: (formData: FormData) => void | Promise<void>;
 }) {
   const { pending } = useFormStatus();
   const busy = useContext(FormBusyContext);
@@ -135,6 +144,7 @@ function PendingSubmit({
       type="submit"
       size="lg"
       variant={variant}
+      formAction={formAction}
       className={cn("w-full", className)}
       loading={pending}
       disabled={disabled || (Boolean(busy?.active) && !pending)}
@@ -333,7 +343,7 @@ function tournamentDetail(access: FeatureAccess): string {
 
 export function TrialBanner() {
   const { access, openPlans, catalog } = usePlans();
-  const clubPrice = formatPeso(catalog.clubMonthlyPhp);
+  const clubPrice = formatPeso(catalog.openPlayMonthlyPhp);
   const daysLabel = access.trialDaysLeft === 1 ? "day" : "days";
 
   return (
@@ -351,7 +361,7 @@ export function TrialBanner() {
           </p>
           <p className="mt-0.5 max-w-xl text-sm text-amber-100/85">
             {catalog.booking ? "Open play and booking stop" : "Open play stops"}{" "}
-            when the trial ends. Upgrade for {clubPrice} a month to keep them.
+            when the trial ends. Open play is {clubPrice} a month.
           </p>
         </div>
       </div>
@@ -367,7 +377,13 @@ export function PlanSummary() {
   const daysLabel = access.trialDaysLeft === 1 ? "day" : "days";
   const tournamentDates = tournamentDetail(access);
   const clubExpiry = formatWhen(access.clubPeriodEnd, timeZone);
-  const clubReceiptPending = proofWaiting(proofs, "club", null) != null;
+  const clubReceiptPending = proofs.some(
+    (proof) =>
+      proof.status === "pending" &&
+      proof.kind !== "day" &&
+      proof.kind !== "mini" &&
+      proof.kind !== "mini_upgrade",
+  );
   const onTrial = access.phase === "trial" && !access.comped;
   const subscribed = access.clubPaid || Boolean(tournamentDates);
   const clubTile = access.comped
@@ -392,9 +408,12 @@ export function PlanSummary() {
         ? {
             icon: <Check className="h-4 w-4" aria-hidden />,
             title: clubExpiry ? `Through ${clubExpiry}` : "Active",
-            detail: catalog.booking
-              ? "Open play and bookings are open."
-              : "Open play is open.",
+            detail:
+              access.clubPlan === "club"
+                ? `${access.clubDaysLeft} tournament ${access.clubDaysLeft === 1 ? "day" : "days"} left this paid month.`
+                : catalog.booking
+                  ? "Open play and bookings are open."
+                  : "Open play is open.",
             tone: "active" as const,
           }
         : clubReceiptPending
@@ -408,8 +427,8 @@ export function PlanSummary() {
               icon: <Lock className="h-4 w-4" aria-hidden />,
               title: "Paused",
               detail: access.clubTrialAvailable
-                ? "The free trial is still available, or pay for a club month."
-                : "Pay for a club month to open play and bookings.",
+                ? "The free trial is still available, or pay for open play."
+                : "Pay for open play to open the queue and bookings.",
               tone: "idle" as const,
             };
   const tournamentTitle =
@@ -440,7 +459,10 @@ export function PlanSummary() {
       : {
           icon: <Trophy className="h-4 w-4" aria-hidden />,
           title: "No days yet",
-          detail: "Buy days when you want tournament mode.",
+          detail:
+            access.clubPlan === "club"
+              ? "Claim included days, or buy extra days."
+              : "Buy days when you want tournament mode.",
           tone: "idle" as const,
         };
 
@@ -472,7 +494,10 @@ export function PlanSummary() {
         </Button>
       </div>
       <div className="grid gap-3 p-4 sm:grid-cols-2">
-        <PlanTile label="Club" {...clubTile} />
+        <PlanTile
+          label={access.clubPlan === "club" ? "Club" : "Open play"}
+          {...clubTile}
+        />
         <PlanTile label="Tournament" {...tournamentTile} />
       </div>
     </section>
@@ -508,7 +533,6 @@ function PlanChoiceDialog({
   receiptSent: boolean;
 }) {
   const { catalog } = usePlans();
-  const clubPrice = formatPeso(catalog.clubMonthlyPhp);
   const [checkout, setCheckout] = useState<CheckoutKind | null>(null);
   const [trackedOpen, setTrackedOpen] = useState(open);
   if (open !== trackedOpen) {
@@ -521,7 +545,7 @@ function PlanChoiceDialog({
       ? { title: "Payment sent", detail: receiptSentCopy(checkout) }
       : checkoutHeading(checkout, {
           plans: "Choose how to open your club",
-          plansDetail: `Pick one to continue. A ${TRIAL_DAYS}-day trial or a club month opens open play and booking. Tournament days are separate.`,
+          plansDetail: `Pick one to continue. A ${TRIAL_DAYS}-day trial or open play opens the queue. The club plan also includes 9 tournament days a month.`,
         });
 
   function handleOpenChange(next: boolean) {
@@ -531,7 +555,7 @@ function PlanChoiceDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className={sent ? "max-w-md" : "max-w-4xl"}>
+      <DialogContent className={sent ? "max-w-md" : "max-w-5xl"}>
         {sent ? <PaymentSentMark /> : null}
         <DialogHeader
           className={sent ? "items-center px-6 pr-6 text-center" : undefined}
@@ -561,7 +585,7 @@ function PlanChoiceDialog({
               onBack={() => setCheckout(null)}
             />
           ) : (
-            <div className="grid gap-3 lg:grid-cols-3">
+            <div className="grid gap-3 lg:grid-cols-2">
               <article className="flex flex-col rounded-xl border border-[var(--accent)]/70 bg-[linear-gradient(165deg,var(--accent-soft),var(--surface))] p-4">
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--accent-fg-soft)]">
                   <Clock className="h-3.5 w-3.5" aria-hidden />
@@ -592,31 +616,34 @@ function PlanChoiceDialog({
                 </form>
               </article>
 
-              <article className="flex flex-col rounded-xl border border-[var(--highlight)]/70 bg-[linear-gradient(165deg,var(--accent-soft),var(--surface))] p-4 shadow-[0_0_32px_-18px_var(--highlight)]">
-                <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--highlight)]">
-                  <Check className="h-3.5 w-3.5" aria-hidden />
-                  Club
-                </p>
-                <p className="mt-2 font-[family-name:var(--font-display)] text-3xl text-[var(--highlight)]">
-                  {clubPrice}
-                </p>
-                <p className="text-sm text-[var(--accent-fg-soft)]">
-                  for 1 month
-                </p>
-                <ul className="mt-4 space-y-1.5 text-sm">
-                  <li>Open play and the host console</li>
-                  {catalog.booking ? (
-                    <li>Court and coaching bookings</li>
-                  ) : null}
-                  <li>Paying early adds another month</li>
-                </ul>
-                <PlanContinue
-                  kind="club"
-                  label="Continue"
-                  className="bg-[var(--highlight)] text-[var(--ink)] hover:bg-[var(--accent-fg-soft)]"
-                  onClick={() => setCheckout("club")}
-                />
-              </article>
+              <PlanOfferCard
+                title="Open play"
+                monthlyPhp={catalog.openPlayMonthlyPhp}
+                annualPhp={catalog.openPlayAnnualPhp}
+                monthKind="club"
+                yearKind="club_year"
+                lines={[
+                  "Open play and the host console",
+                  ...(catalog.booking ? ["Court and coaching bookings"] : []),
+                  "Paying early adds the time you bought",
+                ]}
+                onChoose={setCheckout}
+              />
+
+              <PlanOfferCard
+                title="Club"
+                monthlyPhp={catalog.clubMonthlyPhp}
+                annualPhp={catalog.clubAnnualPhp}
+                monthKind="events"
+                yearKind="events_year"
+                highlight
+                lines={[
+                  "Open play and the host console",
+                  "9 tournament days in each paid month",
+                  `Extra days are ${formatPeso(catalog.tournamentDayPhp)} each`,
+                ]}
+                onChoose={setCheckout}
+              />
 
               <article className="flex flex-col rounded-xl border border-amber-300/80 bg-[linear-gradient(165deg,rgba(251,191,36,0.22),var(--surface))] p-4 shadow-[0_0_32px_-18px_#fbbf24]">
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-amber-200">
@@ -627,14 +654,23 @@ function PlanChoiceDialog({
                   {formatPeso(catalog.tournamentDayPhp)}
                 </p>
                 <p className="text-sm text-amber-100/80">
-                  A day. Open play stays locked until you start a trial or a
-                  club month.
+                  A day. Mini days are{" "}
+                  {formatPeso(catalog.tournamentMiniDayPhp)} for up to 6
+                  categories. Open play stays locked until you start a trial or
+                  a plan.
                 </p>
                 <PlanContinue
-                  kind="day"
-                  label="Choose days"
+                  kind="mini"
+                  label="Choose mini days"
                   icon={<Trophy className="h-4 w-4" aria-hidden />}
                   className="bg-amber-300 text-amber-950 hover:bg-amber-200"
+                  onClick={() => setCheckout("mini")}
+                />
+                <PlanContinue
+                  kind="day"
+                  label="Choose tournament days"
+                  variant="outline"
+                  icon={<Trophy className="h-4 w-4" aria-hidden />}
                   onClick={() => setCheckout("day")}
                 />
               </article>
@@ -671,7 +707,6 @@ function PlansDialog({
   notice: string | null;
 }) {
   const { catalog } = usePlans();
-  const clubPrice = formatPeso(catalog.clubMonthlyPhp);
   const [checkout, setCheckout] = useState<CheckoutKind | null>(null);
   const [trackedOpen, setTrackedOpen] = useState(open);
   if (open !== trackedOpen) {
@@ -685,7 +720,8 @@ function PlansDialog({
       }
     : checkoutHeading(checkout, {
         plans: "Plans",
-        plansDetail: "Open play and tournament days are separate.",
+        plansDetail:
+          "Open play keeps the queue open. The club plan adds 9 tournament days each paid month.",
       });
 
   function handleOpenChange(next: boolean) {
@@ -695,7 +731,7 @@ function PlansDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-5xl">
         <DialogHeader>
           <DialogTitle className="font-[family-name:var(--font-display)] text-2xl">
             {heading.title}
@@ -749,23 +785,9 @@ function PlansDialog({
             />
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
-              <article className="flex flex-col rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4">
-                <p className="text-xs font-medium uppercase tracking-[0.16em] text-[var(--muted)]">
-                  Club
-                </p>
-                <p className="mt-2 font-[family-name:var(--font-display)] text-3xl">
-                  {clubPrice}
-                </p>
-                <p className="text-sm text-[var(--muted)]">for 1 month</p>
-                <ul className="mt-4 space-y-1.5 text-sm">
-                  <li>Open play and the host console</li>
-                  {catalog.booking ? (
-                    <li>Court and coaching bookings</li>
-                  ) : null}
-                  <li>Paying early adds another month</li>
-                </ul>
-                {access.clubTrialAvailable ? (
-                  <form action={startTrialAction} className="pt-4">
+              {access.clubTrialAvailable ? (
+                <article className="flex flex-col rounded-xl border border-[var(--accent)]/70 bg-[var(--surface-2)] p-4 sm:col-span-2">
+                  <form action={startTrialAction}>
                     <PendingSubmit
                       busyId="trial"
                       variant="outline"
@@ -779,48 +801,98 @@ function PlansDialog({
                       for {TRIAL_DAYS} days. Tournament days stay separate.
                     </p>
                   </form>
-                ) : null}
-                <PlanContinue
-                  kind="club"
-                  label={access.clubPaid ? "Add 1 month" : "Continue"}
-                  onClick={() => setCheckout("club")}
-                />
-              </article>
-
-              <article className="flex flex-col rounded-xl border border-amber-300/80 bg-[linear-gradient(165deg,rgba(251,191,36,0.22),var(--surface))] p-4 shadow-[0_0_32px_-18px_#fbbf24]">
+                </article>
+              ) : null}
+              <PlanOfferCard
+                title="Open play"
+                monthlyPhp={catalog.openPlayMonthlyPhp}
+                annualPhp={catalog.openPlayAnnualPhp}
+                monthKind="club"
+                yearKind="club_year"
+                monthLabel={
+                  access.clubPaid && access.clubPlan !== "club"
+                    ? "Add 1 month"
+                    : "Pay monthly"
+                }
+                yearLabel="Pay for a year"
+                disabled={access.clubPaid && access.clubPlan === "club"}
+                disabledNote="Open play can start after the club plan ends."
+                lines={[
+                  "Open play and the host console",
+                  ...(catalog.booking ? ["Court and coaching bookings"] : []),
+                  "Paying early adds the time you bought",
+                ]}
+                onChoose={setCheckout}
+              />
+              <PlanOfferCard
+                title="Club"
+                monthlyPhp={catalog.clubMonthlyPhp}
+                annualPhp={catalog.clubAnnualPhp}
+                monthKind="events"
+                yearKind="events_year"
+                highlight
+                monthLabel={
+                  access.clubPaid && access.clubPlan === "club"
+                    ? "Add 1 month"
+                    : "Pay monthly"
+                }
+                yearLabel="Pay for a year"
+                lines={[
+                  "Open play and the host console",
+                  `${access.clubDaysLeft} tournament days left this paid month`,
+                  `Extra days are ${formatPeso(catalog.tournamentDayPhp)} each`,
+                ]}
+                onChoose={setCheckout}
+              />
+              <article className="flex flex-col rounded-xl border border-amber-300/80 bg-[linear-gradient(165deg,rgba(251,191,36,0.22),var(--surface))] p-4 shadow-[0_0_32px_-18px_#fbbf24] sm:col-span-2">
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-amber-200">
                   <Crown className="h-3.5 w-3.5" aria-hidden />
-                  Premium
-                </p>
-                <p className="mt-2 font-[family-name:var(--font-display)] text-3xl text-amber-200">
                   Tournament
                 </p>
+                <p className="mt-2 font-[family-name:var(--font-display)] text-3xl text-amber-200">
+                  {formatPeso(catalog.tournamentDayPhp)}
+                </p>
                 <p className="text-sm text-amber-100/80">
-                  For tournament days only.{" "}
-                  {catalog.booking
-                    ? "Open play and booking stay on the club month."
-                    : "Open play stays on the club month."}
+                  {access.clubPlan === "club"
+                    ? "Claim included days on the club plan, or buy extra days."
+                    : "For tournament days only. Open play stays on its own plan."}
                 </p>
                 <p className="mt-3 text-sm text-amber-100/80">
-                  {formatPeso(catalog.tournamentDayPhp)} a day. Pick the dates
-                  you need.
+                  {formatPeso(catalog.tournamentMiniDayPhp)} a mini day, up to 6
+                  categories. {formatPeso(catalog.tournamentDayPhp)} a
+                  tournament day. Pick the dates you need.
                 </p>
                 {access.tournamentGrace ? (
                   <p className="mt-3 text-sm">Open until 6:00 AM.</p>
                 ) : access.ownedTournamentDates.length > 0 ? (
                   <p className="mt-3 text-sm">
-                    Paid for{" "}
+                    Open for{" "}
                     {formatTournamentDateList(access.ownedTournamentDates)}.
                     Brackets open on those days.
                   </p>
                 ) : null}
                 <PlanContinue
-                  kind="day"
-                  label="Choose days"
+                  kind="mini"
+                  label="Choose mini days"
                   icon={<Trophy className="h-4 w-4" aria-hidden />}
                   className="bg-amber-300 text-amber-950 hover:bg-amber-200"
+                  onClick={() => setCheckout("mini")}
+                />
+                <PlanContinue
+                  kind="day"
+                  label="Choose tournament days"
+                  variant="outline"
+                  icon={<Trophy className="h-4 w-4" aria-hidden />}
                   onClick={() => setCheckout("day")}
                 />
+                {access.miniTournamentDates.length > 0 ? (
+                  <PlanContinue
+                    kind="mini_upgrade"
+                    label="Upgrade mini days"
+                    variant="outline"
+                    onClick={() => setCheckout("mini_upgrade")}
+                  />
+                ) : null}
               </article>
             </div>
           )}
@@ -830,7 +902,79 @@ function PlansDialog({
   );
 }
 
-type CheckoutKind = "club" | "day";
+type CheckoutKind = SubscriptionKind | "day" | "mini" | "mini_upgrade";
+
+function PlanOfferCard({
+  title,
+  monthlyPhp,
+  annualPhp,
+  monthKind,
+  yearKind,
+  lines,
+  onChoose,
+  highlight = false,
+  monthLabel = "Pay monthly",
+  yearLabel = "Pay for a year",
+  disabled = false,
+  disabledNote,
+}: {
+  title: string;
+  monthlyPhp: number;
+  annualPhp: number;
+  monthKind: SubscriptionKind;
+  yearKind: SubscriptionKind;
+  lines: string[];
+  onChoose: (kind: CheckoutKind) => void;
+  highlight?: boolean;
+  monthLabel?: string;
+  yearLabel?: string;
+  disabled?: boolean;
+  disabledNote?: string;
+}) {
+  return (
+    <article
+      className={
+        highlight
+          ? "flex flex-col rounded-xl border border-[var(--highlight)]/70 bg-[linear-gradient(165deg,var(--accent-soft),var(--surface))] p-4 shadow-[0_0_32px_-18px_var(--highlight)]"
+          : "flex flex-col rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4"
+      }
+    >
+      <p className="text-xs font-medium uppercase tracking-[0.16em] text-[var(--muted)]">
+        {title}
+      </p>
+      <p className="mt-2 font-[family-name:var(--font-display)] text-3xl">
+        {formatPeso(monthlyPhp)}
+      </p>
+      <p className="text-sm text-[var(--muted)]">
+        for 1 month · {formatPeso(annualPhp)} a year
+      </p>
+      <ul className="mt-4 space-y-1.5 text-sm">
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      {disabled ? (
+        <p className="mt-auto pt-4 text-sm text-[var(--muted)]">
+          {disabledNote}
+        </p>
+      ) : (
+        <div className="mt-auto space-y-2 pt-4">
+          <PlanContinue
+            kind={monthKind}
+            label={monthLabel}
+            onClick={() => onChoose(monthKind)}
+          />
+          <PlanContinue
+            kind={yearKind}
+            label={yearLabel}
+            variant="outline"
+            onClick={() => onChoose(yearKind)}
+          />
+        </div>
+      )}
+    </article>
+  );
+}
 
 function PaymentSentMark() {
   return (
@@ -846,17 +990,37 @@ function checkoutHeading(
   checkout: CheckoutKind | null,
   plans: { plans: string; plansDetail: string },
 ): { title: string; detail: string } {
-  if (checkout === "club") {
+  if (
+    checkout &&
+    checkout !== "day" &&
+    checkout !== "mini" &&
+    checkout !== "mini_upgrade"
+  ) {
+    const club = checkout === "events" || checkout === "events_year";
+    const year = checkout === "club_year" || checkout === "events_year";
     return {
-      title: "Club checkout",
+      title: club ? "Club checkout" : "Open play checkout",
       detail: collectsManualPayments()
-        ? "Send the club amount by GCash, then upload the receipt."
-        : "Pay for one club month.",
+        ? "Send the plan amount by GCash, then upload the receipt."
+        : year
+          ? "Pay for one year."
+          : "Pay for one month.",
     };
   }
-  if (checkout === "day") {
+  if (checkout === "mini_upgrade") {
     return {
-      title: "Tournament checkout",
+      title: "Upgrade mini days",
+      detail: collectsManualPayments()
+        ? "Send the difference by GCash, then upload the receipt."
+        : "Pay the difference to open a full tournament day.",
+    };
+  }
+  if (checkout === "day" || checkout === "mini") {
+    return {
+      title:
+        checkout === "mini"
+          ? "Mini tournament checkout"
+          : "Tournament checkout",
       detail: collectsManualPayments()
         ? "Pick the days, send the amount by GCash, then upload the receipt."
         : "Pick the days, then pay.",
@@ -871,24 +1035,35 @@ function PlanContinue({
   onClick,
   className,
   icon,
+  variant,
 }: {
   kind: CheckoutKind;
   label: string;
   onClick: () => void;
   className?: string;
   icon?: ReactNode;
+  variant?: "outline";
 }) {
   const { proofs } = usePlans();
-  if (kind === "club" && proofWaiting(proofs, "club", null)) {
+  if (
+    kind !== "day" &&
+    kind !== "mini" &&
+    kind !== "mini_upgrade" &&
+    proofWaiting(proofs, kind, null)
+  ) {
     return (
       <p className="mt-auto pt-4 text-sm text-[var(--muted)]">
-        Payment sent. An admin will check it and open the month.
+        Payment sent. An admin will check it and open the plan.
       </p>
     );
   }
   const dayWaiting =
-    kind === "day" &&
-    proofs.some((proof) => proof.kind === "day" && proof.status === "pending");
+    (kind === "day" || kind === "mini") &&
+    proofs.some(
+      (proof) =>
+        (proof.kind === "day" || proof.kind === "mini") &&
+        proof.status === "pending",
+    );
 
   return (
     <div className="mt-auto space-y-3 pt-4">
@@ -901,6 +1076,7 @@ function PlanContinue({
       <Button
         type="button"
         size="lg"
+        variant={variant}
         className={cn("w-full", className)}
         onClick={onClick}
       >
@@ -934,31 +1110,44 @@ function CheckoutPanel({
         <ChevronLeft className="h-4 w-4" aria-hidden />
         Plans
       </Button>
-      {kind === "club" ? (
-        <ClubPayForm label="Pay for 1 month" className={clubClassName} />
+      {kind !== "day" && kind !== "mini" && kind !== "mini_upgrade" ? (
+        <ClubPayForm
+          kind={kind}
+          label={
+            kind === "club_year" || kind === "events_year"
+              ? "Pay for 1 year"
+              : "Pay for 1 month"
+          }
+          className={clubClassName}
+        />
+      ) : kind === "mini_upgrade" ? (
+        <MiniUpgradeForm />
       ) : (
-        <TournamentDatesForm today={today} />
+        <TournamentDatesForm today={today} mini={kind === "mini"} />
       )}
     </div>
   );
 }
 
 function ClubPayForm({
+  kind,
   label,
   className,
 }: {
+  kind: SubscriptionKind;
   label: string;
   className?: string;
 }) {
   const [quoting, setQuoting] = useState(false);
   const { proofs, catalog } = usePlans();
   const manual = collectsManualPayments();
-  const waiting = proofWaiting(proofs, "club", null);
+  const waiting = proofWaiting(proofs, kind, null);
+  const year = kind === "club_year" || kind === "events_year";
 
   if (manual && waiting) {
     return (
       <p className="mt-auto pt-4 text-sm text-[var(--muted)]">
-        Payment sent. An admin will check it and open the month.
+        Payment sent. An admin will check it and open the plan.
       </p>
     );
   }
@@ -968,15 +1157,17 @@ function ClubPayForm({
       action={manual ? submitClubProofAction : startClubCheckoutAction}
       className="mt-auto space-y-3 pt-4"
     >
+      <input type="hidden" name="kind" value={kind} />
       <DiscountCodeFields
-        id="discount-club"
+        id={`discount-${kind}`}
         product="club"
+        kind={kind}
         dates=""
-        listCentavos={catalog.clubMonthlyPhp * 100}
-        caption="for 1 month"
+        listCentavos={subscriptionPriceCentavos(catalog, kind)}
+        caption={year ? "for 1 year" : "for 1 month"}
         onPending={setQuoting}
       />
-      {manual ? <GcashReceipt kind="club" /> : null}
+      {manual ? <GcashReceipt kind={kind} /> : null}
       <PendingSubmit busyId="club-pay" disabled={quoting} className={className}>
         {manual ? "Submit GCash receipt" : label}
       </PendingSubmit>
@@ -990,10 +1181,10 @@ const GCASH_QR = {
   height: 1072,
 } as const;
 
-function GcashReceipt({ kind }: { kind: "club" | "day" }) {
+function GcashReceipt({ kind }: { kind: CheckoutKind }) {
   const { gcash, proofs } = usePlans();
   const rejection = proofRejection(proofs, kind);
-  const inputId = kind === "club" ? "club-receipt" : "day-receipt";
+  const inputId = `${kind}-receipt`;
   const number = gcash ? formatGcashNumber(gcash.number) : null;
 
   return (
@@ -1064,6 +1255,7 @@ type AppliedDiscount = {
 function DiscountCodeFields({
   id,
   product,
+  kind,
   dates,
   listCentavos,
   caption,
@@ -1072,6 +1264,7 @@ function DiscountCodeFields({
 }: {
   id: string;
   product: "club" | "day";
+  kind?: SubscriptionKind | "mini" | "mini_upgrade";
   dates: string;
   listCentavos: number | null;
   caption: string;
@@ -1101,7 +1294,12 @@ function DiscountCodeFields({
     setError(null);
     const current = quoteKey;
     startTransition(async () => {
-      const result = await previewDiscountAction({ product, dates, code });
+      const result = await previewDiscountAction({
+        product,
+        dates,
+        code,
+        kind,
+      });
       if (!result.ok) {
         setQuote(null);
         setError(result.message);
@@ -1211,20 +1409,27 @@ function PaymentBreakdown({
   );
 }
 
-function TournamentDatesForm({ today }: { today: string }) {
+function TournamentDatesForm({
+  today,
+  mini = false,
+}: {
+  today: string;
+  mini?: boolean;
+}) {
   const { access, proofs, catalog } = usePlans();
   const ownedDates = access.ownedTournamentDates;
   const [dates, setDates] = useState<string[]>([]);
   const [quoting, setQuoting] = useState(false);
   const [dueCentavos, setDueCentavos] = useState<number | null>(null);
-  const totalCentavos = tournamentDatesPriceCentavos(
-    dates,
-    catalog.tournamentDayPhp,
-  );
-  const rate = dates.length === 0 ? null : catalog.tournamentDayPhp;
+  const canClaim = !mini && access.clubPlan === "club" && dates.length > 0;
+  const dayPhp = mini ? catalog.tournamentMiniDayPhp : catalog.tournamentDayPhp;
+  const totalCentavos = tournamentDatesPriceCentavos(dates, dayPhp);
+  const rate = dates.length === 0 ? null : dayPhp;
   const manual = collectsManualPayments();
   const dateKey = dates.join(",");
-  const waiting = dateKey ? proofWaiting(proofs, "day", dateKey) : null;
+  const waiting = dateKey
+    ? proofWaiting(proofs, mini ? "mini" : "day", dateKey)
+    : null;
   const payable = dueCentavos ?? totalCentavos;
   const dayLabel = dates.length === 1 ? "day" : "days";
   const payLabel = manual
@@ -1248,9 +1453,10 @@ function TournamentDatesForm({ today }: { today: string }) {
       className="mt-4 space-y-3"
     >
       <input type="hidden" name="dates" value={dates.join(",")} />
+      <input type="hidden" name="kind" value={mini ? "mini" : "day"} />
       <div className="space-y-1">
         <label htmlFor="tournament-day" className="text-sm text-amber-100/80">
-          Tournament days
+          {mini ? "Mini days" : "Tournament days"}
         </label>
         <TournamentDateField
           id="tournament-day"
@@ -1268,9 +1474,29 @@ function TournamentDatesForm({ today }: { today: string }) {
           {TOURNAMENT_MAX_DAYS} days.
         </p>
       )}
+      {mini ? (
+        <p className="text-sm text-amber-100/80">
+          A mini day can use 6 categories. Upgrade later if the draw grows.
+        </p>
+      ) : access.clubPlan === "club" ? (
+        <p className="text-sm text-amber-100/80">
+          {access.clubDaysLeft} included{" "}
+          {access.clubDaysLeft === 1 ? "day" : "days"} left this paid month.
+        </p>
+      ) : null}
+      {canClaim ? (
+        <PendingSubmit
+          busyId="tournament-claim"
+          formAction={claimClubTournamentDaysAction}
+          className="bg-[var(--highlight)] text-[var(--ink)] hover:bg-[var(--accent-fg-soft)]"
+        >
+          Use {dates.length} included {dates.length === 1 ? "day" : "days"}
+        </PendingSubmit>
+      ) : null}
       <DiscountCodeFields
         id="discount-day"
         product="day"
+        kind={mini ? "mini" : undefined}
         dates={dates.join(",")}
         listCentavos={totalCentavos}
         caption={
@@ -1286,7 +1512,7 @@ function TournamentDatesForm({ today }: { today: string }) {
           A receipt for these days is already waiting to be checked.
         </p>
       ) : manual ? (
-        <GcashReceipt kind="day" />
+        <GcashReceipt kind={mini ? "mini" : "day"} />
       ) : null}
       <PendingSubmit
         busyId="tournament-pay"
@@ -1295,6 +1521,63 @@ function TournamentDatesForm({ today }: { today: string }) {
       >
         <Trophy className="h-4 w-4" aria-hidden />
         {payLabel}
+      </PendingSubmit>
+    </form>
+  );
+}
+
+function MiniUpgradeForm() {
+  const { access, proofs, catalog } = usePlans();
+  const dates = access.miniTournamentDates;
+  const [quoting, setQuoting] = useState(false);
+  const [dueCentavos, setDueCentavos] = useState<number | null>(null);
+  const totalCentavos = miniUpgradeCentavos(
+    dates.length,
+    catalog.tournamentDayPhp,
+    catalog.tournamentMiniDayPhp,
+  );
+  const manual = collectsManualPayments();
+  const dateKey = dates.join(",");
+  const waiting = dateKey
+    ? proofWaiting(proofs, "mini_upgrade", dateKey)
+    : null;
+  const payable = dueCentavos ?? totalCentavos;
+
+  return (
+    <form
+      action={manual ? submitMiniUpgradeProofAction : startMiniUpgradeAction}
+      className="mt-4 space-y-3"
+    >
+      <p className="text-sm text-amber-100/80">
+        Upgrade {formatTournamentDateList(dates)} to a full tournament day.
+      </p>
+      <DiscountCodeFields
+        id="discount-mini-upgrade"
+        product="day"
+        kind="mini_upgrade"
+        dates={dateKey}
+        listCentavos={totalCentavos}
+        caption="major day minus the mini day already paid"
+        onPending={setQuoting}
+        onQuote={setDueCentavos}
+      />
+      {manual && waiting ? (
+        <p className="text-sm text-amber-100/80">
+          A receipt for this upgrade is already waiting to be checked.
+        </p>
+      ) : manual ? (
+        <GcashReceipt kind="mini_upgrade" />
+      ) : null}
+      <PendingSubmit
+        busyId="mini-upgrade"
+        disabled={dates.length === 0 || quoting || Boolean(waiting)}
+        className="bg-amber-300 text-amber-950 hover:bg-amber-200"
+      >
+        {manual
+          ? "Submit GCash receipt"
+          : payable == null
+            ? "Pay the difference"
+            : `Pay ${formatCheckoutPesos(payable)}`}
       </PendingSubmit>
     </form>
   );

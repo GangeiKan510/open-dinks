@@ -38,7 +38,12 @@ export type AdminAnalytics = {
 function emptyKindTotals(): KindTotals {
   return {
     club: { count: 0, centavos: 0 },
+    club_year: { count: 0, centavos: 0 },
+    events: { count: 0, centavos: 0 },
+    events_year: { count: 0, centavos: 0 },
     day: { count: 0, centavos: 0 },
+    mini: { count: 0, centavos: 0 },
+    mini_upgrade: { count: 0, centavos: 0 },
     weekend: { count: 0, centavos: 0 },
   };
 }

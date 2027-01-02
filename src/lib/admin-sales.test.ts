@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatCentavos,
   paymentAmountCentavos,
+  saleKindLabel,
   summarizeSales,
   type SaleRecord,
 } from "./admin-sales";
@@ -25,11 +26,26 @@ describe("sales", () => {
       50000,
     );
     expect(paymentAmountCentavos({ kind: "club", amountCentavos: null })).toBe(
-      79900,
+      69900,
     );
+    expect(
+      paymentAmountCentavos({ kind: "club_year", amountCentavos: null }),
+    ).toBe(699000);
+    expect(
+      paymentAmountCentavos({ kind: "events", amountCentavos: null }),
+    ).toBe(499900);
+    expect(
+      paymentAmountCentavos({ kind: "events_year", amountCentavos: null }),
+    ).toBe(4500000);
     expect(paymentAmountCentavos({ kind: "day", amountCentavos: null })).toBe(
-      200000,
+      179900,
     );
+    expect(paymentAmountCentavos({ kind: "mini", amountCentavos: null })).toBe(
+      49900,
+    );
+    expect(
+      paymentAmountCentavos({ kind: "mini_upgrade", amountCentavos: null }),
+    ).toBe(130000);
     expect(
       paymentAmountCentavos({ kind: "weekend", amountCentavos: null }),
     ).toBe(400000);
@@ -58,10 +74,20 @@ describe("sales", () => {
       NOW,
     );
 
-    expect(summary.totalCentavos).toBe(79900 + 150000 + 400000);
-    expect(summary.monthCentavos).toBe(79900 + 150000);
-    expect(summary.byKind.club).toEqual({ count: 1, centavos: 79900 });
+    expect(summary.totalCentavos).toBe(69900 + 150000 + 400000);
+    expect(summary.monthCentavos).toBe(69900 + 150000);
+    expect(summary.byKind.club).toEqual({ count: 1, centavos: 69900 });
     expect(summary.byKind.day).toEqual({ count: 1, centavos: 150000 });
     expect(summary.byKind.weekend).toEqual({ count: 1, centavos: 400000 });
+  });
+
+  it("names each prepaid plan", () => {
+    expect(saleKindLabel("club")).toBe("Open play month");
+    expect(saleKindLabel("club_year")).toBe("Open play year");
+    expect(saleKindLabel("events")).toBe("Club month");
+    expect(saleKindLabel("events_year")).toBe("Club year");
+    expect(saleKindLabel("day")).toBe("Tournament day");
+    expect(saleKindLabel("mini")).toBe("Mini day");
+    expect(saleKindLabel("mini_upgrade")).toBe("Mini upgrade");
   });
 });

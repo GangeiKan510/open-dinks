@@ -57,7 +57,10 @@ describe("billing notices", () => {
     expect(billingNoticeOpensPlans("success")).toBe(false);
     expect(billingNoticeOpensPlans("cancel")).toBe(false);
     expect(paymentReceivedCopy({ applied: true, kinds: ["club"] })).toBe(
-      "Your club month is active.",
+      "Open play is active.",
+    );
+    expect(paymentReceivedCopy({ applied: true, kinds: ["events"] })).toBe(
+      "Your club plan is active.",
     );
     expect(paymentReceivedCopy({ applied: true, kinds: ["day"] })).toBe(
       "Tournament mode is open. Brackets can be built on the days you bought.",
@@ -66,7 +69,7 @@ describe("billing notices", () => {
       /upgrade reminder/,
     );
     expect(receiptSentCopy("club")).toBe(
-      "You have successfully sent your payment. An admin will check the receipt and open the club month.",
+      "You have successfully sent your payment. An admin will check the receipt and open open play.",
     );
     expect(receiptSentCopy("day")).toBe(
       "You have successfully sent your payment. An admin will check the receipt and open those tournament days.",
@@ -84,7 +87,7 @@ describe("billing notices", () => {
     ).toEqual({
       title: "Open play opens with the club plan",
       detail:
-        "An admin will open the club month after checking the receipt. Open play stays closed until then.",
+        "An admin will open the plan after checking the receipt. Open play stays closed until then.",
     });
     expect(
       openPlayPausedCopy({
@@ -93,7 +96,7 @@ describe("billing notices", () => {
         trialAvailable: true,
       }).detail,
     ).toBe(
-      "Start the free trial or pay for a club month to run open play. End the session that is still marked live. The console stays closed until the club plan is active.",
+      "Start the free trial or pay for open play to run the queue. End the session that is still marked live. The console stays closed until the club plan is active.",
     );
     expect(
       openPlayPausedCopy({
@@ -101,7 +104,7 @@ describe("billing notices", () => {
         liveSession: false,
         trialAvailable: false,
       }).detail,
-    ).toBe("Pay for a club month to run open play.");
+    ).toBe("Pay for open play to run the queue.");
   });
 
   it("drops the billing return code and keeps the rest of the address", () => {

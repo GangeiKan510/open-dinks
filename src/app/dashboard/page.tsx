@@ -347,7 +347,13 @@ export default async function DashboardPage({
   } else {
     for (const row of proofRows.data ?? []) {
       if (
-        (row.kind === "club" || row.kind === "day") &&
+        (row.kind === "club" ||
+          row.kind === "club_year" ||
+          row.kind === "events" ||
+          row.kind === "events_year" ||
+          row.kind === "day" ||
+          row.kind === "mini" ||
+          row.kind === "mini_upgrade") &&
         (row.status === "pending" || row.status === "rejected")
       ) {
         proofs.push({
@@ -366,7 +372,16 @@ export default async function DashboardPage({
     ),
   );
   const historyProofRows: ProofHistoryRow[] = rawHistoryRows.flatMap((row) => {
-    if (row.kind !== "club" && row.kind !== "day" && row.kind !== "weekend") {
+    if (
+      row.kind !== "club" &&
+      row.kind !== "club_year" &&
+      row.kind !== "events" &&
+      row.kind !== "events_year" &&
+      row.kind !== "day" &&
+      row.kind !== "mini" &&
+      row.kind !== "mini_upgrade" &&
+      row.kind !== "weekend"
+    ) {
       return [];
     }
     const rate = row.discount_code
@@ -569,8 +584,14 @@ export default async function DashboardPage({
         {billingCode === "proof" ? (
           <ReceiptSentDialog
             message={receiptSentCopy(
-              proofs.find((proof) => proof.status === "pending")?.kind === "day"
-                ? "day"
+              proofs.find((proof) => proof.status === "pending")?.kind ===
+                "day" ||
+                proofs.find((proof) => proof.status === "pending")?.kind ===
+                  "mini" ||
+                proofs.find((proof) => proof.status === "pending")?.kind ===
+                  "mini_upgrade"
+                ? (proofs.find((proof) => proof.status === "pending")?.kind as
+                    "day" | "mini" | "mini_upgrade")
                 : "club",
             )}
           />

@@ -19,20 +19,32 @@ describe("plan prices", () => {
   it("keeps a valid price and falls back when a column is missing", () => {
     expect(
       planCatalogFromRow({
-        club_monthly_php: 900,
+        open_play_monthly_php: 699,
+        open_play_annual_php: 6990,
+        club_monthly_php: 4500,
+        club_annual_php: 45000,
         tournament_day_php: null,
         show_open_play: true,
         show_booking: true,
         show_tournament: false,
       }),
     ).toEqual({
-      clubMonthlyPhp: 900,
+      openPlayMonthlyPhp: 699,
+      openPlayAnnualPhp: 6990,
+      clubMonthlyPhp: 4500,
+      clubAnnualPhp: 45000,
       tournamentDayPhp: DEFAULT_PLAN_CATALOG.tournamentDayPhp,
+      tournamentMiniDayPhp: DEFAULT_PLAN_CATALOG.tournamentMiniDayPhp,
       openPlay: true,
       booking: true,
       tournament: false,
     });
     expect(planCatalogFromRow(null)).toEqual(DEFAULT_PLAN_CATALOG);
-    expect(clubPriceCentavos({ clubMonthlyPhp: 900 })).toBe(90000);
+    expect(clubPriceCentavos({ clubMonthlyPhp: 4999 })).toBe(499900);
+    expect(DEFAULT_PLAN_CATALOG.openPlayMonthlyPhp).toBe(699);
+    expect(DEFAULT_PLAN_CATALOG.clubMonthlyPhp).toBe(4999);
+    expect(DEFAULT_PLAN_CATALOG.clubAnnualPhp).toBe(45000);
+    expect(DEFAULT_PLAN_CATALOG.tournamentDayPhp).toBe(1799);
+    expect(DEFAULT_PLAN_CATALOG.tournamentMiniDayPhp).toBe(499);
   });
 });

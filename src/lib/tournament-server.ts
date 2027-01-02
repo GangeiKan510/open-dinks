@@ -32,6 +32,7 @@ export type DirectorTournament =
       bracketsOpen: boolean;
       /** Paid dates still ahead, or the grace day when that is all that remains. */
       bracketDates: string;
+      miniTournament: boolean;
     }
   | { status: "signed-out" }
   | { status: "not-host" }
@@ -53,6 +54,7 @@ function readyFromRow(
   umpireToken = "",
   bracketsOpen = true,
   bracketDates = "",
+  miniTournament = false,
 ): DirectorTournament {
   const event = tournamentEventFromDocument(row.document);
   if (!event || !row.updated_at) return { status: "error" };
@@ -65,6 +67,7 @@ function readyFromRow(
     updatedAt: row.updated_at,
     bracketsOpen,
     bracketDates,
+    miniTournament,
   };
 }
 
@@ -162,6 +165,7 @@ export async function loadDirectorTournament(): Promise<DirectorTournament> {
   const venue = await loadAccountVenue(user.id, supabase);
   let bracketsOpen = true;
   let bracketDates = "";
+  let miniTournament = false;
   if (venue) {
     const access = await loadFeatureAccess(
       supabase,
@@ -172,6 +176,8 @@ export async function loadDirectorTournament(): Promise<DirectorTournament> {
       return { status: "locked", reason: "pass" };
     }
     bracketsOpen = !access.schemaReady || access.tournament;
+    miniTournament =
+      access.schemaReady && access.miniTournament && !access.comped;
     bracketDates = formatTournamentDateList(access.ownedTournamentDates);
     if (!bracketDates && access.tournamentThrough) {
       bracketDates = formatTournamentDates(
@@ -195,7 +201,13 @@ export async function loadDirectorTournament(): Promise<DirectorTournament> {
     return { status: "error" };
   }
   if (data) {
-    const ready = readyFromRow(data, "", bracketsOpen, bracketDates);
+    const ready = readyFromRow(
+      data,
+      "",
+      bracketsOpen,
+      bracketDates,
+      miniTournament,
+    );
     if (ready.status !== "ready" || !data.updated_at) {
       return ready.status === "ready" ? { status: "error" } : ready;
     }
@@ -234,7 +246,13 @@ export async function loadDirectorTournament(): Promise<DirectorTournament> {
     if (isMissingSchemaError(insertError)) return { status: "missing-schema" };
     return { status: "error" };
   }
-  const ready = readyFromRow(created, "", bracketsOpen, bracketDates);
+  const ready = readyFromRow(
+    created,
+    "",
+    bracketsOpen,
+    bracketDates,
+    miniTournament,
+  );
   if (ready.status !== "ready") return ready;
   const umpireToken = await loadUmpireToken(supabase);
   if (umpireToken === "error") return { status: "error" };

@@ -40,6 +40,7 @@ import {
   undoUnscoredDraw,
   upcomingMatches,
   removeCategory,
+  renameCategory,
   removeClub,
   removeSponsor,
   setSponsorTier,
@@ -2657,6 +2658,64 @@ describe("tournament categories", () => {
         event.categories[0].id,
       ),
     ).toThrow(/at least one/i);
+  });
+
+  it("caps a mini tournament at 6 used categories and does not free a slot on delete", () => {
+    let event = createTournamentEvent({ name: "Mini cup" });
+    for (const name of [
+      "Beginner men",
+      "Beginner women",
+      "Beginner mixed",
+      "Novice men",
+      "Novice women",
+    ]) {
+      event = addCategory(event, name, { mini: true });
+    }
+    expect(event.categories).toHaveLength(6);
+    expect(() => addCategory(event, "Novice mixed", { mini: true })).toThrow(
+      /6 categories/i,
+    );
+
+    const empty = event.categories[5]!;
+    event = removeCategory(event, empty.id, { mini: true });
+    expect(event.categories).toHaveLength(5);
+    expect(() => addCategory(event, "Novice mixed", { mini: true })).toThrow(
+      /6 categories/i,
+    );
+  });
+
+  it("does not reuse a deleted category id", () => {
+    let event = createTournamentEvent({ name: "Saturday mixer" });
+    event = addCategory(event, "Womens Open");
+    const removedId = event.categories[1]!.id;
+    event = removeCategory(event, removedId);
+    event = addCategory(event, "Mens Open");
+    expect(event.categories[1]!.id).not.toBe(removedId);
+    expect(event.usedCategoryIds).toContain(removedId);
+    expect(event.usedCategoryIds).toContain(event.categories[1]!.id);
+  });
+
+  it("blocks a mini delete after teams exist and locks the name after the draw", () => {
+    let event = createTournamentEvent({ name: "Mini cup" });
+    event = addCategory(event, "Beginner women", { mini: true });
+    const firstId = event.categories[0]!.id;
+    let first = activeCategory({ ...event, activeCategoryId: firstId });
+    first = addTeam(first, "Jules", "Sean");
+    first = addTeam(first, "Ana", "Bea");
+    first = addTeam(first, "Cruz", "Dex");
+    first = addTeam(first, "Ella", "Faye");
+    event = commitCategory(event, first.id, first);
+    expect(() => removeCategory(event, firstId, { mini: true })).toThrow(
+      /teams or a draw/i,
+    );
+
+    const drawn = generateGroups(
+      event.categories.find((category) => category.id === firstId)!,
+    );
+    event = commitCategory(event, drawn.id, drawn);
+    expect(() =>
+      renameCategory(event, firstId, "Intermediate men", { mini: true }),
+    ).toThrow(/name is locked/i);
   });
 
   it("uses the venue court count for every category", () => {
