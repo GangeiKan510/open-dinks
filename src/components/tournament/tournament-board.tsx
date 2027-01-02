@@ -17,8 +17,10 @@ import {
   groupStandings,
   isSponsorLogoUrl,
   isThirdPlaceMatch,
+  formatTimeoutClock,
   liveServeMark,
   matchWinnerId,
+  timeoutRemainingMs,
   podiumMedal,
   wildcardTeamIds,
   pointsToWin,
@@ -58,6 +60,7 @@ export function TournamentBoard({
 }) {
   const brand = boardBrandLockup(clubName);
   const [event, setEvent] = useState(initialEvent);
+  const [now, setNow] = useState(() => Date.now());
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [courtCategoryId, setCourtCategoryId] = useState<string | null>(null);
   const [showScoreboardQr, setShowScoreboardQr] = useState(false);
@@ -97,6 +100,14 @@ export function TournamentBoard({
       void supabase.removeChannel(channel);
     };
   }, [tournamentId]);
+  const timeoutLive = event.categories.some((category) =>
+    category.matches.some((match) => match.live?.timeout),
+  );
+  useEffect(() => {
+    if (!timeoutLive) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, [timeoutLive]);
   const clubs = clubStandings(event);
   const playing = event.categories.filter(
     (category) => category.phase !== "setup",
@@ -290,6 +301,7 @@ export function TournamentBoard({
                         key={`${category.id}:${match.id}`}
                         state={category}
                         match={match}
+                        now={now}
                       />
                     ))}
                 </div>
@@ -308,6 +320,7 @@ export function TournamentBoard({
                       match={match}
                       queued
                       queuePosition={index + 1}
+                      now={now}
                     />
                   ))}
                 </div>
@@ -651,14 +664,17 @@ function CourtTile({
   match,
   queued = false,
   queuePosition,
+  now,
 }: {
   state: TournamentState;
   match: TournamentMatch;
   queued?: boolean;
   queuePosition?: number;
+  now: number;
 }) {
   const group = state.groups.find((item) => item.id === match.groupId);
   const live = !queued && match.live?.serving ? match.live : null;
+  const timeout = !queued ? (match.live?.timeout ?? null) : null;
   const serveMark = live ? liveServeMark(state.format, live) : null;
   const onCourt = !queued;
   return (
@@ -694,6 +710,17 @@ function CourtTile({
       <p className="text-sm text-white/50">
         Play to {pointsToWin(state, match)}
       </p>
+      {timeout ? (
+        <p className="mb-2 text-sm font-medium text-[var(--highlight)]">
+          {timeout.kind === "medical" ? "Medical timeout" : "Timeout"}{" "}
+          {formatTimeoutClock(
+            Math.min(
+              timeout.durationSeconds * 1000,
+              timeoutRemainingMs(timeout, now),
+            ),
+          )}
+        </p>
+      ) : null}
       <ScoreLine
         name={teamName(state, match.teamAId)}
         score={live ? live.scoreA : null}
