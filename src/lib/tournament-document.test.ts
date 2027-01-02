@@ -22,6 +22,8 @@ describe("tournament documents", () => {
     const event = readLegacyTournament(raw);
     expect(event?.name).toBe("EARLY DINKERS CUP");
     expect(event?.categories[0]?.division).toBe("Mens Beginners");
+    expect(event?.regularTimeoutSeconds).toBe(120);
+    expect(event?.medicalTimeoutSeconds).toBe(900);
   });
 
   it("rejects a document that is not a tournament", () => {

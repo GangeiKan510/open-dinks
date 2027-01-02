@@ -14,6 +14,7 @@ import {
   reportMatchScore,
   setCategoryCourts,
   setDrawSettings,
+  setTimeoutSettings,
   swapMatches,
   undoUnscoredDraw,
   type TournamentEvent,
@@ -394,6 +395,18 @@ describe("mergeDirectorSave", () => {
     );
 
     expect(mergeDirectorSave(built, local, latest).ok).toBe(false);
+  });
+
+  it("keeps a live score when the desk changes a timeout length", () => {
+    const base = drawnEvent();
+    const local = setTimeoutSettings(base, { medicalTimeoutSeconds: 600 });
+    const latest = withLiveScore(base);
+
+    const merged = mergeDirectorSave(base, local, latest);
+    expect(merged.ok).toBe(true);
+    if (!merged.ok) return;
+    expect(merged.event.medicalTimeoutSeconds).toBe(600);
+    expect(merged.event.categories[0]!.matches[0]!.live?.scoreA).toBe(8);
   });
 });
 

@@ -63,6 +63,7 @@ import {
   setCategoryCourts,
   setCategoryFormat,
   setDrawSettings,
+  setTimeoutSettings,
   stageProgress,
   swapMatches,
   teamName,
@@ -589,6 +590,9 @@ export function TournamentDirector({
           onRemoveClub={(name) =>
             runEvent(() => removeClub(eventRef.current, name))
           }
+          onTimeoutSettings={(settings) =>
+            runEvent(() => setTimeoutSettings(eventRef.current, settings))
+          }
           undoOpen={undoOpen}
           setUndoOpen={setUndoOpen}
         />
@@ -671,6 +675,7 @@ function TournamentPanels({
   onClearError,
   onAddClub,
   onRemoveClub,
+  onTimeoutSettings,
   undoOpen,
   setUndoOpen,
 }: {
@@ -693,6 +698,10 @@ function TournamentPanels({
   onClearError: () => void;
   onAddClub: (name: string) => boolean;
   onRemoveClub: (name: string) => boolean;
+  onTimeoutSettings: (settings: {
+    regularTimeoutSeconds?: number;
+    medicalTimeoutSeconds?: number;
+  }) => boolean;
   undoOpen: boolean;
   setUndoOpen: (open: boolean) => void;
 }) {
@@ -773,6 +782,9 @@ function TournamentPanels({
           onClearError={onClearError}
           onAddClub={onAddClub}
           onRemoveClub={onRemoveClub}
+          regularTimeoutSeconds={event.regularTimeoutSeconds}
+          medicalTimeoutSeconds={event.medicalTimeoutSeconds}
+          onTimeoutSettings={onTimeoutSettings}
         />
       ) : (
         <div className="space-y-6" data-tour="scores">
@@ -886,7 +898,13 @@ function TournamentPanels({
             </TabsContent>
 
             <TabsContent value="settings" className="space-y-6">
-              <CategorySettingsPanel state={state} run={run} />
+              <CategorySettingsPanel
+                state={state}
+                run={run}
+                regularTimeoutSeconds={event.regularTimeoutSeconds}
+                medicalTimeoutSeconds={event.medicalTimeoutSeconds}
+                onTimeoutSettings={onTimeoutSettings}
+              />
             </TabsContent>
           </Tabs>
         </div>
@@ -1593,12 +1611,65 @@ function CategoryBar({
   );
 }
 
+function timeoutMinutes(seconds: number): number {
+  return Math.max(1, Math.round(seconds / 60));
+}
+
+function TimeoutSettingsFields({
+  regularTimeoutSeconds,
+  medicalTimeoutSeconds,
+  onTimeoutSettings,
+  idPrefix,
+}: {
+  regularTimeoutSeconds: number;
+  medicalTimeoutSeconds: number;
+  onTimeoutSettings: (settings: {
+    regularTimeoutSeconds?: number;
+    medicalTimeoutSeconds?: number;
+  }) => boolean;
+  idPrefix: string;
+}) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <NumberSetting
+        id={`${idPrefix}-regular-timeout`}
+        label="Regular timeout (minutes)"
+        min={1}
+        max={10}
+        value={timeoutMinutes(regularTimeoutSeconds)}
+        onChange={(minutes) =>
+          onTimeoutSettings({ regularTimeoutSeconds: minutes * 60 })
+        }
+      />
+      <NumberSetting
+        id={`${idPrefix}-medical-timeout`}
+        label="Medical timeout (minutes)"
+        min={1}
+        max={30}
+        value={timeoutMinutes(medicalTimeoutSeconds)}
+        onChange={(minutes) =>
+          onTimeoutSettings({ medicalTimeoutSeconds: minutes * 60 })
+        }
+      />
+    </div>
+  );
+}
+
 function CategorySettingsPanel({
   state,
   run,
+  regularTimeoutSeconds,
+  medicalTimeoutSeconds,
+  onTimeoutSettings,
 }: {
   state: TournamentState;
   run: (action: (category: TournamentState) => TournamentState) => boolean;
+  regularTimeoutSeconds: number;
+  medicalTimeoutSeconds: number;
+  onTimeoutSettings: (settings: {
+    regularTimeoutSeconds?: number;
+    medicalTimeoutSeconds?: number;
+  }) => boolean;
 }) {
   const singles = state.format === "singles";
 
@@ -1664,6 +1735,13 @@ function CategorySettingsPanel({
             }
           />
         </div>
+
+        <TimeoutSettingsFields
+          idPrefix="live-settings"
+          regularTimeoutSeconds={regularTimeoutSeconds}
+          medicalTimeoutSeconds={medicalTimeoutSeconds}
+          onTimeoutSettings={onTimeoutSettings}
+        />
 
         <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2180,6 +2258,9 @@ function SetupForm({
   onClearError,
   onAddClub,
   onRemoveClub,
+  regularTimeoutSeconds,
+  medicalTimeoutSeconds,
+  onTimeoutSettings,
 }: {
   state: TournamentState;
   bracketsOpen: boolean;
@@ -2190,6 +2271,12 @@ function SetupForm({
   onClearError: () => void;
   onAddClub: (name: string) => boolean;
   onRemoveClub: (name: string) => boolean;
+  regularTimeoutSeconds: number;
+  medicalTimeoutSeconds: number;
+  onTimeoutSettings: (settings: {
+    regularTimeoutSeconds?: number;
+    medicalTimeoutSeconds?: number;
+  }) => boolean;
 }) {
   const [playerA, setPlayerA] = useState("");
   const [playerB, setPlayerB] = useState("");
@@ -2332,6 +2419,12 @@ function SetupForm({
             }
           />
         </div>
+        <TimeoutSettingsFields
+          idPrefix="setup"
+          regularTimeoutSeconds={regularTimeoutSeconds}
+          medicalTimeoutSeconds={medicalTimeoutSeconds}
+          onTimeoutSettings={onTimeoutSettings}
+        />
         <div className="grid gap-4 sm:grid-cols-3">
           <NumberSetting
             id="bracket-count"
